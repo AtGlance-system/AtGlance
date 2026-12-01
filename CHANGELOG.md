@@ -1,5 +1,127 @@
 # Changelog
 
+## 3.0.0 (2026-12-01)
+
+AtGlance Management Console 3.0.0 adds live server monitoring with agents, secure access to servers on
+private networks, Google Drive backups and an optional licence step. Images: `atglance/ce-atglance-*` on
+Docker Hub (the default) and `ghcr.io/atglance-system/atglance/ce-atglance-*` on the GitHub Container
+Registry, tags `3.0.0` and `latest`, same digests. It pairs with the `atglance` CLI **3.1.0**
+([packages](https://github.com/AtGlance-system/Atglance-CLI/tree/main/packages/3.1.0) for Linux, Windows and macOS).
+
+### New: Agent Monitoring (premium)
+
+- Servers that run the `atglance` CLI 3.x agent show live on **Servers** (in the top bar): health (Online,
+  Degraded, Delayed, Offline, Paused), CPU, memory, disk, network, services, application checks (HTTP, TCP,
+  TLS certificate, process), events and requests. The agent keeps one outbound WebSocket connection; no
+  inbound port opens on the server. Linux, Windows Server and macOS.
+- **Alerts and notifications:** server offline, service stopped or failed, service heartbeat missed, app check
+  failing, with thresholds per server and per service, mute times, repeat notifications, Acknowledge and
+  Resolve on the Alerts page.
+- **Monitoring controls:** turn monitoring off and on per server (also in bulk) and per service, alerts off for
+  noisy services, **Restart monitoring** (collectors) and **Restart agent** from the console, automatic
+  recovery of a failed collector, and **Update agent** to the latest CLI release from the server's Request menu.
+- **Data:** time series in TimescaleDB, with **Data retention** settings in Settings > Agents (raw metrics,
+  5-minute averages, heartbeats, check results, outages and alerts, events, request output) and **Clean up
+  now**. **Remove old servers** removes servers offline for more than N days; registered systems and their
+  configuration backups are kept.
+- Runs in its own containers from the new overlay **`docker-compose.agents.yml`**: `ce-atglance-agent-monitoring`
+  (the Servers pages and the agents API), `ce-atglance-agent-gateway`, `ce-atglance-agent-worker` and
+  `ce-atglance-tsdb`. If the monitoring service is down, its pages say "Monitoring service unavailable" and the
+  rest of the console keeps working. The Plugins switch starts and stops these containers.
+- Guide: [docs/AGENT_MONITORING.md](docs/AGENT_MONITORING.md); screens and API: [docs/console-agents.md](docs/console-agents.md).
+
+### New: Remote Tunnel (premium)
+
+- Secure, audited access to servers on private networks: browser terminal, file transfer (SFTP), web page and
+  TCP port forwarding. Your organization provides the network; Remote Tunnel uses it.
+- **Sites and connection profiles:** **Direct** (routes you already have: VPN, MPLS, peering), **bastion and
+  proxy hops** (SSH bastions, SOCKS5, HTTP CONNECT, host-key pinning), **Agent Tunnel** connectors (an
+  outbound-only connector in the remote network, mutual TLS, several per Site for high availability) and a
+  **published gateway** for connectors behind a DMZ.
+- **Reverse tunnel** for hosts that cannot reach the console: the tunnel service keeps an SSH connection to each
+  host and forwards `127.0.0.1:8002` there to the console's API gateway, so the CLI and the agent work with no
+  inbound port.
+- **SSH certificates** from the console SSH CA (5-minute certificates, nothing secret stored), terminal
+  recordings, allow-lists, session limits, per-workspace permissions, health, alerts and diagnostics.
+- Runs in its own containers from the new overlay **`docker-compose.tunnel.yml`**: `ce-atglance-remote-tunnel`
+  and `ce-atglance-tunnel`. They create their shared secret themselves (nothing to set in `.env`). Agent Tunnel
+  connectors also need **`docker-compose.tunnel-connectors.yml`**, which publishes `TUNNEL_PORT` (8443). The
+  connector itself is downloaded separately (atglance.live › Downloads › Remote Tunnel Connector).
+- Not included: Site-to-Site IPsec, Point-to-Site VPN and the subnet router.
+- Guides: [docs/REMOTE_TUNNEL.md](docs/REMOTE_TUNNEL.md), [docs/AGENT_TUNNEL.md](docs/AGENT_TUNNEL.md),
+  [docs/REVERSE_TUNNEL.md](docs/REVERSE_TUNNEL.md), [docs/HOPS.md](docs/HOPS.md),
+  [docs/PUBLISHED_GATEWAY.md](docs/PUBLISHED_GATEWAY.md), [docs/tunnel-setup-azure-aws.md](docs/tunnel-setup-azure-aws.md).
+
+### New: Google Drive backups (free)
+
+- Keep copies of the Database and Configuration & console files backups in your own Google Drive and restore
+  from them, with your own Google OAuth client (Web application, or Desktop app for consoles without HTTPS).
+  The console asks for the `drive.file` scope only. Schedules, copies to keep, encryption, checksums and
+  pre-restore snapshots work as for S3, NFS and Azure. See [docs/GOOGLE_DRIVE.md](docs/GOOGLE_DRIVE.md).
+
+### Licensing
+
+- **The licence step is optional:** the installer and the setup wizard finish without a licence. Until one is
+  added in Admin Settings > Licence, the console is read-only: no users, no server registrations, no API keys
+  and no service accounts can be created.
+- Licence key activation shows the real cause when atglance.live cannot be reached (DNS, refused, timeout,
+  TLS), retries temporary errors, and has a **Test connection** button. See [docs/LICENSING.md](docs/LICENSING.md).
+- Premium features are NFS Storage, Azure Storage, Remote Tunnel and Agent Monitoring; the Premium Features
+  bundle includes all of them.
+
+### Fixed
+
+- **HTTPS through a proxy in front of port 8000.** A host nginx (aaPanel, Plesk) or a load balancer that ends
+  TLS and forwards to port 8000 now gets a working HTTPS console. Before, the built-in proxy replaced the
+  proxy's `X-Forwarded-Proto: https` with `http`, and browsers blocked the CSS and the login form as mixed
+  content (no styles, login did nothing). The built-in proxy now passes on `X-Forwarded-Proto`, `-Host` and
+  `-For` from private addresses; other ranges: `ATGLANCE_FRONT_PROXIES`.
+- **Deregistered servers stop reporting.** A deregistered (inactive) server's agent no longer sends metrics;
+  reactivating the server turns monitoring on again. Monitoring that an admin turned off stays off.
+- **Service accounts on servers in no workspace.** A server registered without `--workspace` could not use a
+  service account (`403 Service account lacks systems.register`), so its daily schedule could not run. Setting
+  the key now moves the server to the account's workspace when that is unambiguous; otherwise the console
+  answers `422 SYSTEM_HAS_NO_WORKSPACE` with what to do.
+
+### Other changes
+
+- **Servers** is in the top bar; Servers, Service heartbeat and Requests are no longer in the sidebar.
+- Darker muted text and status badges for readability; the Vulnerabilities tile no longer shows zero counts in red.
+- The Add server dialog of the 3.0 previews is not part of 3.0.0. Add a server on the server itself:
+  `sudo atglance login`, `sudo atglance system register` (and `sudo atglance agent install` for monitoring).
+- `docker-compose.yml` and `.env.example` default to Docker Hub (`ATGLANCE_REGISTRY=atglance`) and the tag
+  `latest`. Existing installs keep the registry they run from.
+- The updaters fetch and keep the new overlays.
+
+### What you must do
+
+1. **Update** with the updater; data, passwords, settings and the licence are kept:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/AtGlance-system/atGlance/main/scripts/atglance_update.sh | sudo bash -s -- --yes
+   ```
+
+   ```powershell
+   irm https://raw.githubusercontent.com/AtGlance-system/atGlance/main/scripts/atglance_update.ps1 -OutFile atglance_update.ps1
+   powershell -ExecutionPolicy Bypass -File .\atglance_update.ps1
+   ```
+
+   The console keeps its registry: consoles installed from this repository's 2.4.0 files pull from the GitHub
+   Container Registry, older ones from Docker Hub; both have 3.0.0. Details:
+   [INSTALLATION-UPDATE.md](INSTALLATION-UPDATE.md#upgrade-from-2x-to-300).
+2. **Consoles 2.2 and older** need the licence again after the update (licence key or file in Admin Settings >
+   Licence).
+3. **Agent Monitoring** (optional): add `ATGLANCE_AGENT_GATEWAY_SECRET` and `TSDB_PASSWORD` to `.env` and start
+   `docker-compose.agents.yml`; then install the `atglance` CLI 3.1.0 and its agent on your servers.
+   **Remote Tunnel** (optional): start `docker-compose.tunnel.yml` (and `docker-compose.tunnel-connectors.yml` for
+   Agent Tunnel). Both need a licence that includes them. See
+   [INSTALLATION-UPDATE.md](INSTALLATION-UPDATE.md#optional-features-overlays).
+4. **A proxy in front of port 8000** must send `proxy_set_header X-Forwarded-Proto $scheme;` and `Host`
+   (aaPanel's reverse proxy template does not). Remove a `docker-compose.override.yml` Caddyfile workaround if
+   you added one.
+5. Requirements are unchanged for the base console (2 vCPU, 2 GB RAM, ports 8000 and 8002). Agent Monitoring
+   and Remote Tunnel add containers (four and two); plan memory and disk for the TimescaleDB time series.
+
 ## 2.3.0 (unreleased)
 
 ### Security advisory: PHP2Shell (CVE-2026-109618, CVE-2026-109619)

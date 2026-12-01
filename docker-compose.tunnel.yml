@@ -1,0 +1,129 @@
+# Remote Tunnel (premium, remote_tunnel): two containers of its own.
+#   remote-tunnel  the Remote Tunnel web service (same image as the console, role remote-tunnel):
+#                  the Remote Tunnel pages, the tunnel service's internal API and Remote Tunnel's
+#                  scheduled jobs (profile health, session reaping, recordings)
+#   tunnel         the tunnel service: browser terminal, files and port forwards, Direct and
+#                  bastion/proxy hops, Agent Tunnel connectors (mutual TLS), keep-alive
+#   docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d
+#
+# Nothing to set in .env: remote-tunnel creates the secret it shares with the tunnel service at
+# its first start, on the tunnel-secret volume only these two containers mount. An older .env
+# with ATGLANCE_TUNNEL_SECRET keeps working (it is used instead, in both).
+#
+# The console's Caddy sends the Remote Tunnel pages to remote-tunnel; while it is down they
+# answer "Remote Tunnel service unavailable" and the rest of the console keeps working. The
+# Plugins switch, or `docker exec ce-atglance-controller php artisan tunnel:plugin on|off`,
+# starts and stops both containers through the controller.
+# Rollback to the console serving the pages itself: ATGLANCE_REMOTE_TUNNEL_EMBEDDED=true and
+# ATGLANCE_REMOTE_TUNNEL_UPSTREAM=127.0.0.1:8000 (then set ATGLANCE_TUNNEL_SECRET in .env).
+#
+# Connectors dial TUNNEL_PORT (default 8443): add docker-compose.tunnel-connectors.yml; publish
+# it as 443 on a dedicated IP/hostname if the remote firewall only allows 443.
+# See docs/REMOTE_TUNNEL.md and docs/AGENT_TUNNEL.md.
+x-remote-tunnel-env: &remote-tunnel-env
+  # The console's Caddy routes the Remote Tunnel pages here; the console checks /up for its menu,
+  # and its scheduler leaves Remote Tunnel's jobs to this service.
+  ATGLANCE_REMOTE_TUNNEL_UPSTREAM: ${ATGLANCE_REMOTE_TUNNEL_UPSTREAM:-remote-tunnel:8000}
+  ATGLANCE_REMOTE_TUNNEL_URL: ${ATGLANCE_REMOTE_TUNNEL_URL:-http://remote-tunnel:8000}
+  ATGLANCE_REMOTE_TUNNEL_EMBEDDED: ${ATGLANCE_REMOTE_TUNNEL_EMBEDDED:-false}
+
+services:
+  app:
+    environment:
+      <<: *remote-tunnel-env
+      # Rollback only (embedded): the console then talks to the tunnel service itself.
+      ATGLANCE_TUNNEL_SECRET: ${ATGLANCE_TUNNEL_SECRET:-}
+      ATGLANCE_TUNNEL_URL: http://tunnel:8081
+      ATGLANCE_TUNNEL_PUBLIC_URL: ${ATGLANCE_TUNNEL_PUBLIC_URL:-}
+  worker:
+    environment:
+      <<: *remote-tunnel-env
+  scheduler:
+    environment:
+      <<: *remote-tunnel-env
+  # Starts and stops remote-tunnel and tunnel for the Plugins switch, and runs
+  # `php artisan tunnel:plugin on|off|status` (docker exec ce-atglance-controller ...).
+  controller:
+    environment:
+      <<: *remote-tunnel-env
+
+  # The Remote Tunnel web service: serves only the Remote Tunnel routes (the console's Caddy sends
+  # nothing else here) and shares the console's .env (APP_KEY) and database sessions, so users
+  # stay signed in. No published port.
+  remote-tunnel:
+    image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-app:${ATGLANCE_VERSION:-latest}
+    container_name: ce-atglance-remote-tunnel
+    # An init process forwards the stop signal to the web server and its scheduler loop.
+    init: true
+    restart: unless-stopped
+    labels:
+      # May be stopped (Plugins switch): the install and update scripts do not require it to run.
+      com.atglance.optional: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - app-storage:/app/storage
+      - tunnel-secret:/run/atglance-tunnel
+    environment:
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: 23306
+      DB_DATABASE: atglance
+      DB_USERNAME: atglance
+      DB_PASSWORD: ${DB_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PORT: 26379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      CACHE_STORE: redis
+      QUEUE_CONNECTION: redis
+      ATGLANCE_ROLE: remote-tunnel
+      ATGLANCE_PROXY: "off"
+      LOG_CHANNEL: stderr
+      ATGLANCE_TUNNEL_SECRET: ${ATGLANCE_TUNNEL_SECRET:-}
+      ATGLANCE_TUNNEL_SECRET_FILE: /run/atglance-tunnel/secret
+      ATGLANCE_TUNNEL_URL: http://tunnel:8081
+      ATGLANCE_TUNNEL_PUBLIC_URL: ${ATGLANCE_TUNNEL_PUBLIC_URL:-}
+      <<: *remote-tunnel-env
+    # The image's health check: curl http://127.0.0.1:8000/up.
+    depends_on:
+      app:
+        condition: service_healthy
+
+  tunnel:
+    image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-tunnel:${ATGLANCE_VERSION:-latest}
+    container_name: ce-atglance-tunnel
+    restart: unless-stopped
+    labels:
+      # May be stopped (Plugins switch): the install and update scripts do not require it to run.
+      com.atglance.optional: "true"
+    environment:
+      # Read from the shared volume (remote-tunnel creates it); ATGLANCE_TUNNEL_SECRET wins when set.
+      ATGLANCE_TUNNEL_SECRET: ${ATGLANCE_TUNNEL_SECRET:-}
+      ATGLANCE_TUNNEL_SECRET_FILE: /run/atglance-tunnel/secret
+      # Bootstrap, enrolment, connector status and session events go to the Remote Tunnel service
+      # (HMAC-signed, internal network).
+      ATGLANCE_APP_URL: ${ATGLANCE_REMOTE_TUNNEL_URL:-http://remote-tunnel:8000}
+      # Names in the tunnel service's certificate (the host connectors dial).
+      TUNNEL_PUBLIC_NAMES: ${TUNNEL_PUBLIC_NAMES:-tunnel}
+      ATGLANCE_TUNNEL_PUBLIC_URL: ${ATGLANCE_TUNNEL_PUBLIC_URL:-}
+      # Optional public-CA certificate for the published gateway (docs/PUBLISHED_GATEWAY.md):
+      # put fullchain.pem and privkey.pem in ./tunnel-certs and set both.
+      TUNNEL_CERT_FILE: ${TUNNEL_CERT_FILE:-}
+      TUNNEL_KEY_FILE: ${TUNNEL_KEY_FILE:-}
+    volumes:
+      - ./tunnel-certs:/etc/atglance-tunnel/certs:ro
+      - tunnel-secret:/run/atglance-tunnel:ro
+    # No published port here: Direct and bastion/proxy sessions run inside the Docker network
+    # (Caddy /tunnel/* -> tunnel:8081). Agent Tunnel connectors need the connector port: add
+    # docker-compose.tunnel-connectors.yml (TUNNEL_PORT, default 8443).
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      remote-tunnel:
+        condition: service_healthy
+
+volumes:
+  # The secret shared by remote-tunnel and tunnel (created once by remote-tunnel). Keep it with
+  # the other volumes; removing it only makes remote-tunnel create a new one.
+  tunnel-secret:

@@ -44,6 +44,23 @@ additionally publishes its domain listeners on ports 80 and 443. If Caddy fails
 to start, the app container is reported unhealthy and port 8000 does not answer;
 check `docker logs ce-atglance-app`.
 
+**A web server or panel on the same host** (nginx, aaPanel, Plesk, Apache) that ends HTTPS
+and forwards the domain to `http://127.0.0.1:8000`: no overlay is needed. The proxy must send the
+`Host` and `X-Forwarded-Proto` headers, otherwise the HTTPS page loads without styles and the login
+form does nothing (the browser blocks `http://` links on an HTTPS page as mixed content). nginx, in
+the site's `location /` block:
+
+```nginx
+proxy_pass http://127.0.0.1:8000;
+proxy_set_header Host $host;
+proxy_set_header X-Forwarded-Proto $scheme;
+```
+
+aaPanel's reverse proxy template does not send `X-Forwarded-Proto`: add the line in the site's
+proxy config file. Apache: `ProxyPreserveHost On` and `RequestHeader set X-Forwarded-Proto "https"`.
+Console 3.0.0 and later pass the header on (older consoles replaced it with `http`). Then choose
+"Handled by my platform" in step 3.
+
 **AWS ECS:** set up an ALB listener on 443 with an ACM certificate, forwarding
 to container port 8080 (the built-in proxy, with the 12 MB request limit). The
 atglance CLI still needs port 8002 (Kong); route it
@@ -124,8 +141,14 @@ one machine first, add the hosts-file line the page shows.
   load balancer is added with `ATGLANCE_TRUSTED_PROXIES` (comma-separated
   IPs or CIDRs; it replaces the default, so keep `127.0.0.1,::1` in it).
   API calls through Kong arrive from the gateway's container IP; to see real
-  client IPs there, see "Client IPs behind Kong" in docs/api-gateway.md.
+  client IPs there, see "Client IPs behind Kong" in [api-gateway.md](api-gateway.md).
   Redirects happen only for requests from a trusted proxy.
+- **A proxy in front of host port 8000** (a host nginx or a load balancer that ends TLS and
+  forwards to port 8000): the built-in proxy passes on the `X-Forwarded-Proto`, `-Host` and
+  `-For` of requests from private addresses (`private_ranges`, which includes the Docker
+  bridge gateway), so the console builds `https://` links and secure cookies. Without that,
+  browsers block the CSS and the login form of the HTTPS page as mixed content. Other ranges:
+  `ATGLANCE_FRONT_PROXIES` (space-separated CIDRs) in the app environment.
 - **Saving the domain applies at once.** The app reads `APP_URL` from the
   database when it boots, and saving restarts the queue worker.
 - **Storage.**
@@ -142,10 +165,3 @@ one machine first, add the hosts-file line the page shows.
   your own certificate instead, or use a platform proxy.
 - More than one domain at a time.
 - Kong (port 8002) behind the domain. The CLI port is fixed.
-
-Code: `App\Support\DomainSettings`, `App\Support\CustomCertificate`,
-`App\Http\Controllers\DomainSettingsController`,
-`App\Http\Controllers\DomainTlsController`,
-`App\Http\Middleware\EnforceDomainHttps`,
-`App\Http\Middleware\DetectFrontProxy`, `docker/Caddyfile`,
-`docker/entrypoint.sh`, `docker-compose.domain.yml`.

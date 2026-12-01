@@ -160,5 +160,3 @@ cloud, sign-in method, tier, last test result and warnings. No secret is returne
 | `Could not reach Azure Storage` | No network path: firewall, proxy, private endpoint DNS. Set the proxy in the target |
 | `does not match its stored MD5 checksum` | The blob was changed or damaged in Azure. Use another copy |
 | A copy is "kept: cannot be deleted yet" | Immutability policy or legal hold on the container; expected |
-
-Local testing with the Azurite emulator: `dev/azure/README.md` in the console source.

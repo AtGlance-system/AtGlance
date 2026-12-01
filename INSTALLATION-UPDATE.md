@@ -7,6 +7,11 @@ AtGlance CE runs as Docker containers. This guide covers the first install and e
 | Install | [Part A, Step 1](#step-1-run-the-installer) | [Deploy on Windows](#deploy-on-windows-powershell) | [Part B](#part-b-deploy-on-a-container-service) |
 | Update to the newest release | [Updating](#updating) | [Update on Windows](#update-on-windows) | [Upgrade on ECS](#upgrade-on-ecs) |
 | Update a manual (git clone) install | [Manual install](#manual-install-clone-the-repository-and-run-docker-compose) | [Manual install on Windows](#manual-install-on-windows-clone-the-repository-and-run-docker-compose) | |
+| Upgrade a 2.x console to 3.0.0 | [Upgrade from 2.x to 3.0.0](#upgrade-from-2x-to-300) | [Upgrade from 2.x to 3.0.0](#upgrade-from-2x-to-300) | [Upgrade on ECS](#upgrade-on-ecs) |
+| Turn on Agent Monitoring, Remote Tunnel, NFS or a custom domain | [Optional features (overlays)](#optional-features-overlays) | [Optional features (overlays)](#optional-features-overlays) | |
+| Use Docker Hub or the GitHub Container Registry | [Choose the registry](#choose-the-registry) | [Choose the registry](#choose-the-registry) | [Choose the registry](#choose-the-registry) |
+| Go back to the previous release | [Rollback](#rollback) | [Rollback](#rollback) | |
+| Remove AtGlance | [Uninstall](#uninstall) | [Uninstall](#uninstall) | |
 
 The installer and update scripts are in the [`scripts/`](scripts/) folder of this repository.
 
@@ -15,28 +20,31 @@ Choose one of two ways to deploy:
 - **[Part A: on a VM](#part-a-deploy-on-a-vm)**: a Linux server (EC2, Azure VM, a VPS, bare metal). One command installs everything, including MySQL and Redis. Use this for most installs.
 - **[Part B: on a container service](#part-b-deploy-on-a-container-service)**: AWS ECS (Fargate or EC2), Kubernetes, Azure Container Apps and similar platforms. You use managed MySQL and Redis and run the AtGlance images as services.
 
-Both ways use the same images, from the GitHub Container Registry (`ghcr.io/atglance-system/atglance/*`; the same images are on Docker Hub as `atglance/*`). After either part, finish with [After the install](#after-the-install).
+Both ways use the same images. They are on Docker Hub (`atglance/*`, the default) and on the GitHub Container Registry (`ghcr.io/atglance-system/atglance/*`) with the same digests: see [Choose the registry](#choose-the-registry). After either part, finish with [After the install](#after-the-install).
 
 ## What you deploy
 
 | Component | Image | Runs | Notes |
 |---|---|---|---|
-| App (web console + API) | `ghcr.io/atglance-system/atglance/ce-atglance-app` | default command | Health check `GET /up`. On a VM, host port 8000 is the built-in Caddy proxy (container port 8080), which refuses request bodies over 12 MB; the PHP server (container port 8000) is not published and is reached only by the gateway. |
-| Worker | `ghcr.io/atglance-system/atglance/ce-atglance-app` | `php artisan queue:work redis --tries=5 --backoff=30,60,120,300,600 --timeout=60 --sleep=3 --max-jobs=1000` | No port |
-| Scheduler | `ghcr.io/atglance-system/atglance/ce-atglance-app` | `php artisan schedule:work` | No port. Run exactly one. |
+| App (web console + API) | `atglance/ce-atglance-app` | default command | Health check `GET /up`. On a VM, host port 8000 is the built-in Caddy proxy (container port 8080), which refuses request bodies over 12 MB; the PHP server (container port 8000) is not published and is reached only by the gateway. |
+| Worker | `atglance/ce-atglance-app` | `php artisan queue:work redis --tries=5 --backoff=30,60,120,300,600 --timeout=60 --sleep=3 --max-jobs=1000` | No port |
+| Scheduler | `atglance/ce-atglance-app` | `php artisan schedule:work` | No port. Run exactly one. |
 | Database | `mysql:8.0` | | Or a managed MySQL 8.0 |
 | Cache and queue | `redis:7-alpine` | | Or a managed Redis 7 |
-| API gateway | `ghcr.io/atglance-system/atglance/ce-atglance-gateway` | default command | Kong, port 8002. Forwards to `http://app:8000`. The `atglance` CLI talks to it. |
-| MCP server | `ghcr.io/atglance-system/atglance/ce-atglance-mcp` | default command | No published port; reached at `<host>:8002/mcp` through the gateway. Off by default (Site Setting > Plugins > MCP Server). |
-| Controller | `ghcr.io/atglance-system/atglance/ce-atglance-app` (same image) | `composer/bin/controller.php` | Container `ce-atglance-controller`. Holds the Docker socket; answers only fixed calls: start/stop/status of `ce-atglance-mcp` and, with `docker-compose.nfs.yml`, mounting the NFS exports in use (docs/NFS_STORAGE.md). No published port. |
+| API gateway | `atglance/ce-atglance-gateway` | default command | Kong, port 8002. Forwards to `http://app:8000`. The `atglance` CLI talks to it. |
+| MCP server | `atglance/ce-atglance-mcp` | default command | No published port; reached at `<host>:8002/mcp` through the gateway. Off by default (Site Setting > Plugins > MCP Server). |
+| Controller | `atglance/ce-atglance-app` (same image) | `php /app/bin/controller.php` | Container `ce-atglance-controller`. Holds the Docker socket; answers only fixed calls: start/stop/status of `ce-atglance-mcp` and of the Agent Monitoring and Remote Tunnel containers (Plugins switch), and, with `docker-compose.nfs.yml`, mounting the NFS exports in use ([docs/NFS_STORAGE.md](docs/NFS_STORAGE.md)). No published port. |
+| Agent Monitoring (optional, premium) | `atglance/ce-atglance-app` (same image), `atglance/ce-atglance-agent-gateway`, `timescale/timescaledb:2.17.2-pg16` | role `agent-monitoring`; `php artisan agents:consume` | Only with `docker-compose.agents.yml` and a licence with Agent Monitoring. `ce-atglance-agent-monitoring` serves the Servers pages and the agents API (health check `GET /up`, no published port). `ce-atglance-agent-gateway` takes the agents' WebSocket connections at `/agent/v1/connect`. `ce-atglance-agent-worker` stores what they send, and `ce-atglance-tsdb` holds the time series. If the monitoring service is down, the Servers pages say so and the rest of the console works. See [docs/AGENT_MONITORING.md](docs/AGENT_MONITORING.md). |
+| Remote Tunnel (optional, premium) | `atglance/ce-atglance-app` (same image), `atglance/ce-atglance-tunnel` | role `remote-tunnel`; default command | Only with `docker-compose.tunnel.yml` and a licence with Remote Tunnel. `ce-atglance-remote-tunnel` serves the Remote Tunnel pages, the tunnel service's internal API and Remote Tunnel's scheduled jobs (health check `GET /up`, no published port). `ce-atglance-tunnel` is the tunnel service: Direct and bastion/proxy sessions run here without any published port; Agent Tunnel connectors dial `TUNNEL_PORT` (default 8443, mutual TLS), published only with `docker-compose.tunnel-connectors.yml`. The two create and share their own secret (volume `tunnel-secret`); nothing to set in `.env`. See [docs/REMOTE_TUNNEL.md](docs/REMOTE_TUNNEL.md). |
 
-Images are published for `linux/amd64` only. The installers always deploy the `latest` tag; release tags such as `2.1.2` also exist for manual deployments. Without the installers, `docker-compose.yml` deploys the release it was published with (`ATGLANCE_VERSION`, for example `2.3.0`).
+Images are published for `linux/amd64` only. The installers always deploy the `latest` tag (3.0.0 today); release tags such as `3.0.0` also exist for manual deployments. `docker-compose.yml` deploys `ATGLANCE_VERSION` (default `latest`) from `ATGLANCE_REGISTRY` (default `atglance`, Docker Hub).
 
 ### Compatibility
 
 | Release | PHP in the console image | Notes |
 |---|---|---|
-| 2.3.0 | 8.2.35 (pinned, build fails on older) | Fixes PHP2Shell (CVE-2026-109618, CVE-2026-109619). Host port 8000 served by the built-in Caddy proxy with a 12 MB request limit. See [CHANGELOG.md](CHANGELOG.md). |
+| 3.0.0 | 8.2.35 (pinned) | Agent Monitoring, Remote Tunnel, Google Drive backups, licence step optional, HTTPS through a proxy in front of port 8000. See [CHANGELOG.md](CHANGELOG.md). |
+| 2.3.0, 2.4.0 | 8.2.35 (pinned, build fails on older) | Fixes PHP2Shell (CVE-2026-109618, CVE-2026-109619). Host port 8000 served by the built-in Caddy proxy with a 12 MB request limit. See [CHANGELOG.md](CHANGELOG.md). |
 | 2.2.0 and older | 8.2.x from the floating `php:8.2-cli` image, as of the build date | May be affected by PHP2Shell. Update to 2.3.0. |
 
 The updater prints the running PHP version after each update and warns when it is older than 8.2.35.
@@ -58,7 +66,7 @@ Linux server: follow Steps 1 to 3 below. Windows machine: jump to [Deploy on Win
 | CPU | 2 vCPU, amd64 (arm64 images are not published yet) |
 | Memory | 2 GB (1 GB works for small installs) |
 | Disk | 5 GB free, more for stored configuration files |
-| Access | root or sudo, outbound internet to ghcr.io and GitHub |
+| Access | root or sudo, outbound internet to Docker Hub (or ghcr.io) and GitHub |
 | Ports | 8000 (web console) open to users and servers; 8002 (gateway: atglance CLI and the `/mcp` MCP server) open to servers and AI clients |
 
 You do not need Docker installed. The installer installs it.
@@ -104,7 +112,7 @@ curl -fsSL https://raw.githubusercontent.com/AtGlance-system/atGlance/main/scrip
 |---|---|---|
 | `--port` | `8000` | Port for the web console. Keep 8000: the CLI expects it. |
 | `--dir` | `/opt/atglance` | Install directory |
-| `--registry` | `ghcr.io/atglance-system/atglance` | Image registry or namespace (`atglance` = Docker Hub) |
+| `--registry` | `atglance` | Image registry or namespace: `atglance` = Docker Hub, `ghcr.io/atglance-system/atglance` = GitHub Container Registry |
 | `--keep-clone` | off | Keep the git clone the installer ran from |
 
 The installer always deploys the newest release (`latest` images). It needs Docker Compose 2.23 or newer and upgrades an older Compose plugin itself.
@@ -196,9 +204,9 @@ What the updater does:
 | 1. Database backup | `mysqldump` (consistent, no lock) to `<dir>/backups/update-<time>/atglance.sql.gz`, checked for corruption and completeness, plus exact row counts of every table, the app's `.env` (APP_KEY) and the compose files. The last 5 backups are kept (`--keep N`). |
 | 2. Current checksums | Image ID and registry digest of every running container. The AtGlance images (those tagged with `ATGLANCE_VERSION`) are tagged `:rollback-<time>`. |
 | 3. New checksums | Pulls every image of the newest `docker-compose.yml` and compares, and compares each container's compose settings (`docker compose config --hash`). If nothing changed and every container runs: "already up to date" and exit (redeploy anyway with `--force`). |
-| 4. Update | Refreshes `docker-compose.yml`, keeps the compose overlays the install was deployed with (custom domain / HTTPS proxy), recreates all containers. Migrations run when the app starts. |
+| 4. Update | Refreshes `docker-compose.yml` and every overlay file in the install folder, keeps the compose overlays the install was deployed with (custom domain, NFS, Agent Monitoring, Remote Tunnel), recreates all containers. An install that uses `docker-compose.tunnel.yml` also gets `docker-compose.tunnel-connectors.yml`, so a connector port it published stays published. Migrations run when the app starts. |
 | Default passwords | A secret that still holds the default of the old `docker-compose.yml` (an install started without `.env`) is replaced after the health checks: database accounts with `ALTER USER`, then `.env` and the containers. |
-| 5. Health checks | Every service of `docker-compose.yml`: healthy (when it has a health check) or running, and on the new image; every published port answering; no pending migrations; no restart loop; new errors in the app log; disk space. Services labelled optional (MCP) may be stopped. |
+| 5. Health checks | Every service of `docker-compose.yml`: healthy (when it has a health check) or running, and on the new image; every published port answering; no pending migrations; no restart loop; new errors in the app log; disk space. Services labelled optional (MCP, Remote Tunnel) may be stopped. |
 | 6. Database check | Live database against the backup: no rows lost (cache, queue, session and log tables may change on their own; a table dropped by a migration is a warning). The backup is restored into a scratch database (`atglance_update_verify`, dropped afterwards) to prove it is complete (`--skip-db-verify` skips this). |
 
 Exit code `0` = updated, installed or already up to date, `1` = stopped before changing anything, `2` = updated or installed but a check failed.
@@ -208,6 +216,40 @@ Each backup folder has a `ROLLBACK.txt` with the exact commands: start the previ
 Options: `--dir DIR` (default `/opt/atglance`), `--force`, `--yes` (no confirmation prompt), `--skip-db-verify`, `--keep N`, `--keep-clone`.
 
 On Windows, use `atglance_update.ps1`: see [Update on Windows](#update-on-windows).
+
+#### Upgrade from 2.x to 3.0.0
+
+The updater moves a 2.x console to 3.0.0 like any other update: database backup, new images, migrations,
+health and database checks. Data, passwords, settings and the licence (2.3 and later) are kept.
+
+1. **Check the registry the console pulls from.** The updater takes `ATGLANCE_REGISTRY` from, in order, the
+   environment, the install's `.env`, and the image names of the running containers; then it writes it to
+   `.env`. So a console keeps its registry:
+   - installed from Docker Hub (`atglance/*`, consoles up to 2.3): stays on Docker Hub;
+   - installed from this repository's 2.4.0 files (`ghcr.io/atglance-system/atglance/*`): stays on the GitHub
+     Container Registry, which also has 3.0.0 as `latest`.
+
+   Both work. To switch, set `ATGLANCE_REGISTRY` before you run the updater ([Choose the registry](#choose-the-registry)).
+2. **Run the updater** ([Updating](#updating), or [Update on Windows](#update-on-windows)):
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/AtGlance-system/atGlance/main/scripts/atglance_update.sh | sudo bash -s -- --yes
+   ```
+
+   The summary must end with "AtGlance is updated and healthy". The updater prints the images it deployed.
+3. **Licence.** Consoles 2.3 and 2.4 keep their licence. A console updated from 2.2 or older is read-only
+   until an admin enters the licence key again or uploads a licence file ([docs/LICENSING.md](docs/LICENSING.md)).
+4. **Nothing new starts by itself.** Agent Monitoring and Remote Tunnel are opt-in overlays: turn them on
+   afterwards with [Optional features (overlays)](#optional-features-overlays). Then install the `atglance`
+   CLI 3.1.0 and its agent on the servers you want to monitor.
+5. **A proxy in front of port 8000** (nginx, aaPanel, Apache, a load balancer) must send
+   `proxy_set_header X-Forwarded-Proto $scheme;` and `Host` ([docs/custom-domain.md](docs/custom-domain.md)).
+   If you added a `docker-compose.override.yml` with a Caddyfile as a workaround for the HTTPS problem on
+   older consoles, remove it after the update: `sudo rm docker-compose.override.yml && sudo docker compose up -d app`.
+
+What changes for users: **Servers** is in the top bar (with Agent Monitoring); the Add server dialog of
+3.0 previews is not part of 3.0.0, so servers are added on the server with the CLI
+(`sudo atglance login`, `sudo atglance system register`).
 
 #### Release contract
 
@@ -236,9 +278,133 @@ A new service, a new setting or a new secret in `docker-compose.yml` is deployed
 | Logs | `docker compose logs -f app` (or `worker`, `scheduler`) |
 | Restart | `docker compose restart` |
 | Stop | `docker compose down` (data is kept in volumes) |
-| Uninstall and delete all data | `docker compose down -v`. **This deletes the database and all stored files.** |
+| Uninstall and delete all data | See [Uninstall](#uninstall). `docker compose down -v` **deletes the database and all stored files.** |
 
-Data lives in three Docker volumes: `atglance_db-data` (MySQL), `atglance_app-storage` (app `.env`, `APP_KEY` and stored files) and `atglance_redis-data`.
+Data lives in three Docker volumes: `atglance_db-data` (MySQL), `atglance_app-storage` (app `.env`, `APP_KEY` and stored files) and `atglance_redis-data`. The overlays add `atglance_tsdb-data` (Agent Monitoring time series), `atglance_tunnel-secret` (Remote Tunnel) and `atglance_nfs-<n>` (NFS mounts, the files stay on the NFS server).
+
+### Optional features (overlays)
+
+The base `docker-compose.yml` runs the console with every free feature. Optional parts come from overlay
+files in the same folder, added with `-f`. Always name every overlay you use in the same command: an overlay
+left out of a `docker compose up` is removed from the running console. Once a console runs with an overlay,
+the updater keeps it.
+
+| Feature | Overlay | Licence | `.env` | Guide |
+|---|---|---|---|---|
+| Custom domain and HTTPS on 80/443 (built-in Caddy) | `docker-compose.domain.yml` | free | `HTTP_PORT`, `HTTPS_PORT` if 80/443 are taken | [docs/custom-domain.md](docs/custom-domain.md) |
+| NFS Storage | `docker-compose.nfs.yml` | premium (`nfs_storage`) | `NFS_<n>_SERVER`, `NFS_<n>_EXPORT` | [docs/NFS_STORAGE.md](docs/NFS_STORAGE.md) |
+| Agent Monitoring | `docker-compose.agents.yml` | premium (`agent_monitoring`) | `ATGLANCE_AGENT_GATEWAY_SECRET`, `TSDB_PASSWORD` (required) | [docs/AGENT_MONITORING.md](docs/AGENT_MONITORING.md) |
+| Remote Tunnel (Direct, bastion/proxy hops, reverse tunnel) | `docker-compose.tunnel.yml` | premium (`remote_tunnel`) | none | [docs/REMOTE_TUNNEL.md](docs/REMOTE_TUNNEL.md) |
+| Remote Tunnel: Agent Tunnel connectors | `docker-compose.tunnel.yml` + `docker-compose.tunnel-connectors.yml` | premium (`remote_tunnel`) | `TUNNEL_PORT` (8443), `TUNNEL_PUBLIC_NAMES`, `ATGLANCE_TUNNEL_PUBLIC_URL` | [docs/AGENT_TUNNEL.md](docs/AGENT_TUNNEL.md) |
+
+Azure Storage, Google Drive, S3, SSO and the MCP server need no overlay: they are switched on in
+Site Settings > Plugins.
+
+**Agent Monitoring.** Add the two secrets once, then start the overlay:
+
+```bash
+cd /opt/atglance
+echo "ATGLANCE_AGENT_GATEWAY_SECRET=$(openssl rand -hex 32)" | sudo tee -a .env
+echo "TSDB_PASSWORD=$(openssl rand -hex 24)" | sudo tee -a .env
+sudo docker compose -f docker-compose.yml -f docker-compose.agents.yml up -d
+```
+
+**Remote Tunnel** (no `.env` values needed):
+
+```bash
+sudo docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d
+# with Agent Tunnel connectors (publishes TUNNEL_PORT, default 8443):
+sudo docker compose -f docker-compose.yml -f docker-compose.tunnel.yml -f docker-compose.tunnel-connectors.yml up -d
+```
+
+**Several overlays together**, for example a custom domain with Agent Monitoring and Remote Tunnel:
+
+```bash
+sudo docker compose -f docker-compose.yml -f docker-compose.domain.yml -f docker-compose.agents.yml \
+  -f docker-compose.tunnel.yml up -d
+```
+
+Then add a licence that includes the feature (Admin Settings > Licence) and enable its plugin in
+Site Settings > Plugins. The plugin switch starts and stops the overlay's containers through the
+controller; their data is kept while they are off.
+
+**Turn an overlay off for good:** run `docker compose up -d --remove-orphans` with the overlays you keep.
+Its containers are removed; its volumes (`tsdb-data`, `tunnel-secret`, `nfs-<n>`) stay until you delete
+them with `docker volume rm atglance_<name>`.
+
+On Windows, run the same `docker compose` commands in `C:\ProgramData\AtGlance` (PowerShell as
+administrator), and create the two secrets with any random generator, for example
+`-join ((48..57)+(97..102) | Get-Random -Count 64 | % {[char]$_})`.
+
+### Choose the registry
+
+The images are on two registries, with the same digests and tags (`3.0.0` and `latest`):
+
+| Registry | `ATGLANCE_REGISTRY` | Images |
+|---|---|---|
+| Docker Hub (default) | `atglance` | `atglance/ce-atglance-app`, `-gateway`, `-mcp`, `-agent-gateway`, `-tunnel` |
+| GitHub Container Registry | `ghcr.io/atglance-system/atglance` | `ghcr.io/atglance-system/atglance/ce-atglance-app`, `-gateway`, `-mcp`, `-agent-gateway`, `-tunnel` |
+
+- **New install:** Docker Hub unless you pass `--registry ghcr.io/atglance-system/atglance` (Linux) or
+  `-Registry ghcr.io/atglance-system/atglance` / `$env:ATGLANCE_REGISTRY` (Windows) to the installer.
+- **Existing install:** keeps the registry its containers came from. To switch, set the value in the install's
+  `.env`, then run the updater:
+
+  ```bash
+  cd /opt/atglance
+  sudo sed -i 's#^ATGLANCE_REGISTRY=.*#ATGLANCE_REGISTRY=ghcr.io/atglance-system/atglance#' .env
+  grep -q '^ATGLANCE_REGISTRY=' .env || echo 'ATGLANCE_REGISTRY=ghcr.io/atglance-system/atglance' | sudo tee -a .env
+  curl -fsSL https://raw.githubusercontent.com/AtGlance-system/atGlance/main/scripts/atglance_update.sh | sudo bash -s -- --yes
+  ```
+
+  Use `ATGLANCE_REGISTRY=atglance` the same way to go (back) to Docker Hub. On Windows, edit
+  `C:\ProgramData\AtGlance\.env` in an elevated editor, or run the updater with
+  `$env:ATGLANCE_REGISTRY = 'ghcr.io/atglance-system/atglance'` set first.
+- `docker compose pull` answering `denied` or `unauthorized` for one image means that image is not public
+  on that registry: use the other registry.
+- `ATGLANCE_VERSION` chooses the tag (`latest` by default). The updater always deploys `latest`; a
+  [rollback](#rollback) sets it to `rollback-<time>` until you set `latest` again.
+
+### Rollback
+
+Each update writes `<dir>/backups/update-<time>/` with the database dump, the app's `.env` (`APP_KEY`), the
+compose files and a `ROLLBACK.txt` holding the exact commands for that update. Follow it when the updater
+ends with exit code `2`, or when the new release misbehaves. On Linux the steps are:
+
+1. **Start the previous images again.** Keep the current `.env`: it holds the passwords the database uses now.
+
+   ```bash
+   cd /opt/atglance && cp backups/update-<time>/docker-compose*.yml .
+   sudo sed -i 's/^ATGLANCE_VERSION=.*/ATGLANCE_VERSION=rollback-<time>/' .env
+   sudo docker compose -f docker-compose.yml [-f <each overlay you use>] up -d --remove-orphans
+   ```
+
+2. **Only if data is wrong**, restore the database dump. This replaces **all** current data:
+
+   ```bash
+   gunzip -c backups/update-<time>/atglance.sql.gz | docker exec -i ce-atglance-db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -P23306 atglance'
+   ```
+
+3. **Later, return to normal updates:** set `ATGLANCE_VERSION=latest` in `.env`, then run the updater.
+
+Going back from 3.0.0 to 2.x: the 2.x images ignore the Agent Monitoring and Remote Tunnel tables and
+containers; the 3.0 overlays' containers are not part of the 2.x compose files and are removed by
+`--remove-orphans` (their volumes stay). On Windows, `ROLLBACK.txt` holds the PowerShell commands.
+
+### Uninstall
+
+1. Back up what you may need later: the database (`docker exec ce-atglance-db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump -uroot -P23306 --single-transaction atglance' | gzip > atglance.sql.gz`) and `APP_KEY` ([Back up the app key](#back-up-the-app-key)).
+2. Deregister servers you keep using elsewhere (`sudo atglance system deregister`; `sudo atglance agent uninstall` for the agent).
+3. In the install folder, stop and remove everything, naming the overlays you use:
+
+   ```bash
+   cd /opt/atglance
+   sudo docker compose -f docker-compose.yml [-f <each overlay you use>] down -v --remove-orphans
+   ```
+
+   `-v` **deletes the database, the stored files and the time series**. Without `-v` the volumes stay.
+4. Remove the folder (`sudo rm -rf /opt/atglance`, or `C:\ProgramData\AtGlance` on Windows) and, if you want,
+   the images: `docker image ls | grep ce-atglance`.
 
 ### Deploy on Windows (PowerShell)
 
@@ -253,7 +419,7 @@ Use `atglance-installer.ps1` on Windows 10/11 or Windows Server. It does the sam
 | Memory | 2 GB free for Docker (1 GB works for small installs) |
 | Disk | 5 GB free, more for stored configuration files |
 | Software | [Docker Desktop](https://www.docker.com/products/docker-desktop/) running in **Linux containers** mode (the default) |
-| Access | An elevated PowerShell (Run as administrator), outbound internet to ghcr.io and GitHub |
+| Access | An elevated PowerShell (Run as administrator), outbound internet to Docker Hub (or ghcr.io) and GitHub |
 | Ports | 8000 (web console) open to users and servers; 8002 (gateway: atglance CLI and the `/mcp` MCP server) open to servers and AI clients |
 
 If Docker is missing, the script tries `winget install Docker.DockerDesktop`, then asks you to start Docker Desktop and run it again.
@@ -318,7 +484,7 @@ irm https://raw.githubusercontent.com/AtGlance-system/atGlance/main/scripts/atgl
 |---|---|---|---|
 | `-Port` | `APP_PORT` | `8000` | Port for the web console. Keep 8000: the CLI expects it. |
 | `-Dir` | `ATGLANCE_DIR` | `C:\ProgramData\AtGlance` | Install directory |
-| `-Registry` | `ATGLANCE_REGISTRY` | `ghcr.io/atglance-system/atglance` | Image registry or namespace (`atglance` = Docker Hub) |
+| `-Registry` | `ATGLANCE_REGISTRY` | `atglance` | Image registry or namespace: `atglance` = Docker Hub, `ghcr.io/atglance-system/atglance` = GitHub Container Registry |
 | `-KeepClone` | `ATGLANCE_KEEP_CLONE=1` | off | Keep the git clone the installer ran from |
 
 #### Manual install on Windows: clone the repository and run Docker Compose
@@ -491,7 +657,7 @@ Replace the values in `<...>`.
   "containerDefinitions": [
     {
       "name": "app",
-      "image": "ghcr.io/atglance-system/atglance/ce-atglance-app:latest",
+      "image": "atglance/ce-atglance-app:latest",
       "essential": true,
       "portMappings": [{ "name": "app", "containerPort": 8000, "protocol": "tcp" }],
       "mountPoints": [{ "sourceVolume": "app-storage", "containerPath": "/app/storage" }],
@@ -575,7 +741,7 @@ Keep the same EFS volume and mount point. All three must share `/app/storage`.
 
 #### Step 7: API gateway
 
-1. Create a task definition `ce-atglance-gateway` with image `ghcr.io/atglance-system/atglance/ce-atglance-gateway:latest`, port 8002, 256 CPU / 512 MB. It needs no volume and no environment variables. Health check: `["CMD", "kong", "health"]`.
+1. Create a task definition `ce-atglance-gateway` with image `atglance/ce-atglance-gateway:latest`, port 8002, 256 CPU / 512 MB. It needs no volume and no environment variables. Health check: `["CMD", "kong", "health"]`.
 2. Create a service, desired count 1 or more, with Service Connect as a client, so `app` resolves to the app service. Attach it to the `atglance-gateway` target group on container port 8002.
 
 Your servers set the CLI management URL to `https://<your-domain>:8002`.
@@ -629,7 +795,7 @@ spec:
     spec:
       containers:
         - name: app
-          image: ghcr.io/atglance-system/atglance/ce-atglance-app:latest
+          image: atglance/ce-atglance-app:latest
           ports: [{ containerPort: 8000 }]
           env:
             - { name: ATGLANCE_ROLE, value: app }
@@ -661,7 +827,7 @@ spec:
   ports: [{ port: 8000, targetPort: 8000 }]
 ```
 
-For the worker and scheduler, copy the Deployment, set `ATGLANCE_ROLE`, add the `command`, remove the ports and probe, and use `strategy: { type: Recreate }` for the scheduler. For the gateway, run `ghcr.io/atglance-system/atglance/ce-atglance-gateway` with port 8002 and no volume, and expose it with a LoadBalancer Service or Ingress so `<host>:8000` reaches the app and `<host>:8002` reaches the gateway.
+For the worker and scheduler, copy the Deployment, set `ATGLANCE_ROLE`, add the `command`, remove the ports and probe, and use `strategy: { type: Recreate }` for the scheduler. For the gateway, run `atglance/ce-atglance-gateway` with port 8002 and no volume, and expose it with a LoadBalancer Service or Ingress so `<host>:8000` reaches the app and `<host>:8002` reaches the gateway.
 
 ---
 
@@ -674,7 +840,7 @@ Open the app URL in a browser: `http://<server-ip>:8000` on a VM, or `https://<y
 - the organization name
 - your super admin account (email and password)
 - the IP address
-- the licence file (`.atgl`) generated on atglance.live > Licences, uploaded within 3 hours of generating it. The installer shows its details and does not install without a valid file. See [docs/LICENSING.md](docs/LICENSING.md).
+- the licence (optional): a licence key, or a licence file (`.atgl`) generated on atglance.live > Licences for this console's Installation ID. You can skip it and add it later in **Admin Settings > Licence**. Until a licence is added the console is **read-only**: no users, no server registrations, no API keys and no service accounts can be created. See [docs/LICENSING.md](docs/LICENSING.md).
 
 It ends on a summary page (`/install/info`). Save the details it shows: the page is only available until the first login. After that it redirects to the login page, and the stored super admin password is removed. Log in with the super admin account you created.
 
@@ -693,7 +859,7 @@ On a container service, read it from the shared file system or with `aws ecs exe
 ### Connect a server
 
 1. In the console, open **Settings** and create an API key. It starts with `atgla-`.
-2. On the Linux server, install the `atglance` CLI (packages on the AtGlance downloads page).
+2. On the server, install the `atglance` CLI 3.1.0: packages for Linux, Windows and macOS are in the [Atglance-CLI repository](https://github.com/AtGlance-system/Atglance-CLI/tree/main/packages/3.1.0) (and on the AtGlance downloads page).
 3. Log in with the gateway address, `http://<server-ip>:8002` on a VM or `https://<your-domain>:8002` behind a load balancer, and paste the key when asked:
 
    ```bash
@@ -707,7 +873,9 @@ On a container service, read it from the shared file system or with `aws ecs exe
    sudo atglance config backup --all && sudo atglance check
    ```
 
-The gateway forwards `/<path>` to the app's `/api/<path>`, see [api-gateway.md](docs/api-gateway.md).
+5. Optional, with Agent Monitoring: `sudo atglance agent install && sudo atglance agent start`. The server shows live on **Servers** ([docs/AGENT_MONITORING.md](docs/AGENT_MONITORING.md)).
+
+Servers that cannot reach the console at all can use a reverse tunnel ([docs/REVERSE_TUNNEL.md](docs/REVERSE_TUNNEL.md)). The gateway on port 8002 is described in [docs/api-gateway.md](docs/api-gateway.md).
 
 ## Troubleshooting
 
@@ -724,6 +892,12 @@ The gateway forwards `/<path>` to the app's `/api/<path>`, see [api-gateway.md](
 | Worker or scheduler exits with `/app/storage/.env not found` | The app has not started yet, or the three do not share the same `/app/storage` volume. |
 | HTTP 500 on every page after a restore or key change | `APP_KEY` changed. Restore the saved `/app/storage/.env`. |
 | Scheduled backups run twice | More than one scheduler is running. Scale it to exactly 1. |
+| `docker compose pull` says `denied` or `unauthorized` | The image is not public on that registry. Use the other one: [Choose the registry](#choose-the-registry). |
+| `set ATGLANCE_AGENT_GATEWAY_SECRET in .env` or `set TSDB_PASSWORD in .env` | `docker-compose.agents.yml` is used without its two secrets. Add them ([Optional features](#optional-features-overlays)). |
+| Servers page says "Monitoring service unavailable" | `ce-atglance-agent-monitoring` is stopped or unhealthy: `docker logs ce-atglance-agent-monitoring`, then `docker compose -f docker-compose.yml -f docker-compose.agents.yml up -d`. Agent Monitoring switched off in Plugins also stops it. |
+| Remote Tunnel pages say "Remote Tunnel service unavailable" | `ce-atglance-remote-tunnel` is stopped or unhealthy: `docker logs ce-atglance-remote-tunnel`; `docker exec ce-atglance-controller php artisan tunnel:plugin status`. |
+| Every write is refused and admins land on the Licence tab | No active licence: the console is read-only. Add a licence key or file in Admin Settings > Licence ([docs/LICENSING.md](docs/LICENSING.md)). |
+| HTTPS domain shows no styles and Log in does nothing (IP:8000 works) | The proxy in front of port 8000 does not send `X-Forwarded-Proto`. Add `proxy_set_header X-Forwarded-Proto $scheme;` ([docs/custom-domain.md](docs/custom-domain.md)). |
 | Gateway returns 502 or `name resolution failed` | The gateway cannot resolve `app`. Check Service Connect, or that a Kubernetes Service named `app` exists. |
 
 ### App fails with "Access denied for user 'atglance'" after an update
@@ -739,11 +913,9 @@ atglance: database not ready, retrying migrations in 5s
 
 **Cause.** MySQL stores `DB_PASSWORD` and `DB_ROOT_PASSWORD` in the `atglance_db-data` volume the first time the volume is created, and ignores later changes to them. The containers get the passwords from `.env` each time they are created. If the volume was created with other passwords, the app is locked out. The updater cannot fix this: it takes the passwords from `.env` or from the running containers, and both hold the wrong ones.
 
-A common way to get there is a development checkout on the same machine as the install. `docker-compose.dev.yml` is an overlay on `docker-compose.yml`, which sets `name: atglance`, so the dev stack and the install share the same project, containers and volumes. If the dev stack re-creates `atglance_db-data`, it uses the passwords from the checkout's `.env`, and the install's `.env` no longer matches.
-
 **Fix.** Put the passwords the volume was created with into the install's `.env`, then re-create the containers.
 
-1. Find out when the volume was created, and look for the `.env` that was used then: a development checkout, or a copy in `backups/update-*/` in the install folder.
+1. Find out when the volume was created, and look for the `.env` that was used then, for example a copy in `backups/update-*/` in the install folder.
 
    ```
    docker volume inspect atglance_db-data --format '{{.CreatedAt}}'
@@ -766,25 +938,6 @@ A common way to get there is a development checkout on the same machine as the i
    docker logs --tail 20 ce-atglance-app
    ```
 
-On Windows the install's `.env` (`C:\ProgramData\AtGlance\.env`) is readable only by Administrators, so run these steps in an elevated PowerShell. The following copies the two passwords from a development checkout's `.env` without printing them. Set `$repo` to that `.env` first.
+On Windows the install's `.env` (`C:\ProgramData\AtGlance\.env`) is readable only by Administrators, so edit it and run these steps in an elevated PowerShell.
 
-```powershell
-$repo = '<path to the checkout>\.env'
-$inst = 'C:\ProgramData\AtGlance\.env'
-Copy-Item $inst "$inst.bak-dbpw" -Force
-$src = @{}; Get-Content $repo | Where-Object { $_ -match '^(DB_PASSWORD|DB_ROOT_PASSWORD)=' } | ForEach-Object { $k,$v = $_ -split '=',2; $src[$k] = $v }
-$out = Get-Content $inst | ForEach-Object { if ($_ -match '^(DB_PASSWORD|DB_ROOT_PASSWORD)=') { $k = $Matches[1]; "$k=$($src[$k])" } else { $_ } }
-Set-Content $inst $out
-cd C:\ProgramData\AtGlance
-docker compose up -d --force-recreate
-```
-
-**Data.** After the fix the app shows the data in the volume as it is now. If the dev stack re-created the volume, that is the dev data. The data from before the volume was re-created is only in a backup: a `backups/update-*/` folder or a scheduled backup.
-
-**Prevention.** Do not run the dev stack under the install's project name on the same machine. Give it its own project name, so it gets its own containers and volumes:
-
-```
-docker compose -p atglance-dev -f docker-compose.yml -f docker-compose.dev.yml up -d --build
-```
-
-The container names are fixed (`ce-atglance-*`), so the dev stack and the install still cannot run at the same time. Stop one before starting the other.
+**Data.** After the fix the app shows the data in the volume as it is now. The data from before the volume was re-created is only in a backup: a `backups/update-*/` folder or a scheduled backup.

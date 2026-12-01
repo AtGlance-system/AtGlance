@@ -16,7 +16,7 @@ Without the bundle or the `nfs_storage` grant in the licence:
 - the API answers 403 `FEATURE_NOT_LICENSED`;
 - the checks do not run.
 
-See `docs/PLUGINS.md` and `docs/LICENSING.md`.
+See [LICENSING.md](LICENSING.md).
 
 Mounting NFS exports on **managed nodes** is not part of this release. The console has no command channel to
 the nodes: the `atglance` CLI only pushes data.
@@ -25,7 +25,7 @@ the nodes: the `atglance` CLI only pushes data.
 
 ### Automatic mounting (the controller)
 
-With `docker-compose.nfs.yml`, the **controller** (`ce-atglance-controller`, `composer/bin/controller.php`) mounts
+With `docker-compose.nfs.yml`, the **controller** (`ce-atglance-controller`) mounts
 the registered exports by itself: no `.env` lines, no restart. It mounts an export at `/app/nfs/<slot>` in the
 app, worker and scheduler containers **only when all of these hold** (`php artisan nfs:wanted`):
 
@@ -148,7 +148,6 @@ Each kind of data is stored on one export. Only exports with a mount slot can be
   [STORAGE_TARGETS.md](STORAGE_TARGETS.md)).
 - An export that stores something cannot be removed: choose another export for it first, or migrate the
   configuration files back to Local.
-- New kinds of data are added to the same list (`NfsTarget::USES`).
 
 ## What NFS Storage shows
 
@@ -233,8 +232,3 @@ When a new licence no longer includes `nfs_storage`:
 | `unreachable` | The server is down, or the firewall blocks TCP 2049 |
 | `stale` | The server stopped answering while the export was mounted. It usually recovers when the server is back; otherwise restart the console containers |
 | Permission denied when writing | Allow the Docker host in the server's export with `rw` (and `no_root_squash`, or give the anonymous user write access) |
-
-## Local test environment
-
-`dev/nfs/` provides an NFS server (NFS-Ganesha) and console containers: run `make nfs-up` / `make nfs-test` /
-`make nfs-down`. See `dev/nfs/README.md`.

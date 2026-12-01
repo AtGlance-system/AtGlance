@@ -9,7 +9,7 @@
 #
 # Options (pass after "bash -s --", or as environment variables):
 #   --dir DIR          install directory              (ATGLANCE_DIR, default /opt/atglance)
-#   --registry PREFIX  image registry/namespace       (ATGLANCE_REGISTRY, default ghcr.io/atglance-system/atglance; atglance = Docker Hub)
+#   --registry PREFIX  image registry/namespace       (ATGLANCE_REGISTRY, default atglance = Docker Hub)
 #   --port PORT        web console port               (APP_PORT, default 8000)
 #   --keep-clone       keep the git clone this script runs from (ATGLANCE_KEEP_CLONE=1);
 #                      by default a clean clone is removed after a successful run
