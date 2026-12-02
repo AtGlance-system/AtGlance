@@ -39,11 +39,13 @@ Both ways use the same images. They are on Docker Hub (`atglance/*`, the default
 
 Images are published for `linux/amd64` only. The installers always deploy the `latest` tag (3.0.0 today); release tags such as `3.0.0` also exist for manual deployments. `docker-compose.yml` deploys `ATGLANCE_VERSION` (default `latest`) from `ATGLANCE_REGISTRY` (default `atglance`, Docker Hub).
 
+**Security update (3.0.0):** the `3.0.0` and `latest` images were rebuilt with PHP 8.2.36, Laravel 12.74 / Symfony 7.4 fixes, Go 1.26.11 and Debian security updates; all five images are public on both registries. A console already on 3.0.0 gets them by running the updater again ([Updating](#updating)). See [CHANGELOG.md](CHANGELOG.md#security-updates).
+
 ### Compatibility
 
 | Release | PHP in the console image | Notes |
 |---|---|---|
-| 3.0.0 | 8.2.35 (pinned) | Agent Monitoring, Remote Tunnel, Google Drive backups, licence step optional, HTTPS through a proxy in front of port 8000. See [CHANGELOG.md](CHANGELOG.md). |
+| 3.0.0 | 8.2.36 (pinned, build fails on older) | Agent Monitoring, Remote Tunnel, Google Drive backups, licence step optional, HTTPS through a proxy in front of port 8000. See [CHANGELOG.md](CHANGELOG.md). |
 | 2.3.0, 2.4.0 | 8.2.35 (pinned, build fails on older) | Fixes PHP2Shell (CVE-2026-109618, CVE-2026-109619). Host port 8000 served by the built-in Caddy proxy with a 12 MB request limit. See [CHANGELOG.md](CHANGELOG.md). |
 | 2.2.0 and older | 8.2.x from the floating `php:8.2-cli` image, as of the build date | May be affected by PHP2Shell. Update to 2.3.0. |
 

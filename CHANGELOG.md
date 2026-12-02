@@ -8,6 +8,27 @@ Docker Hub (the default) and `ghcr.io/atglance-system/atglance/ce-atglance-*` on
 Registry, tags `3.0.0` and `latest`, same digests. It pairs with the `atglance` CLI **3.1.0**
 ([packages](https://github.com/AtGlance-system/Atglance-CLI/tree/main/packages/3.1.0) for Linux, Windows and macOS).
 
+### Security updates
+
+The 3.0.0 images were rebuilt with these updates and pushed again under the same tags (`3.0.0` and `latest`) on
+both registries. Run the updater (or `docker compose pull` and `up -d`) to get them, also if you already run
+3.0.0.
+
+- **PHP 8.2.36** (was 8.2.35): the November 19, 2026 PHP fixes, CVE-2026-129496 and others. The image build
+  fails on an older PHP.
+- **Laravel 12.74.0 and Symfony 7.4.24/7.4.25:** fixes the `symfony/mailer` `require_tls` bypass and STARTTLS
+  reply injection (CVE-2026-133751, CVE-2026-133755), untrusted forwarded headers in inline fragments
+  (`symfony/http-kernel`, CVE-2026-133743), `symfony/routing`, and Laravel concurrency task output injection
+  (CVE-2026-128083). `composer audit` is clean.
+- **Debian security updates** of the base image (`linux-libc-dev` CVE-2026-99362).
+- **Go 1.26.11** for the tunnel service and the agent gateway (Go 1.23 is end of life; CVE-2026-97054 in
+  `net/http` `MaxBytesReader`, used by the tunnel file upload, and others). `golang.org/x/crypto` 0.59.0 (SSH
+  fixes) and `go-redis` 9.24.1 (GO-2025-3540) in the agent gateway. `govulncheck` reports nothing.
+- **MCP image:** Python `3.12.16-slim` and pip 26.2.2 or newer (CVE-2026-133949: pip shipped compromised CA
+  certificates).
+- No CRITICAL findings in a Trivy scan of any of the five images.
+- PHP 8.2 security support ends on 31 Dec 2026; a move to PHP 8.4 follows in a later release.
+
 ### New: Agent Monitoring (premium)
 
 - Servers that run the `atglance` CLI 3.x agent show live on **Servers** (in the top bar): health (Online,
@@ -109,6 +130,9 @@ Registry, tags `3.0.0` and `latest`, same digests. It pairs with the `atglance` 
    The console keeps its registry: consoles installed from this repository's 2.4.0 files pull from the GitHub
    Container Registry, older ones from Docker Hub; both have 3.0.0. Details:
    [INSTALLATION-UPDATE.md](INSTALLATION-UPDATE.md#upgrade-from-2x-to-300).
+
+   **Already on 3.0.0?** Run the updater once more: it pulls the rebuilt `latest` images with the security
+   updates above (same version number, new digests).
 2. **Consoles 2.2 and older** need the licence again after the update (licence key or file in Admin Settings >
    Licence).
 3. **Agent Monitoring** (optional): add `ATGLANCE_AGENT_GATEWAY_SECRET` and `TSDB_PASSWORD` to `.env` and start

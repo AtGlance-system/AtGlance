@@ -6,6 +6,10 @@ updater scripts, and the guides. The console ships as container images; no sourc
 
 **Current release: 3.0.0** (2026-12-01). What is new: [CHANGELOG.md](CHANGELOG.md#300-2026-12-01).
 
+> **Security update:** the 3.0.0 images were rebuilt with PHP 8.2.36, Laravel 12.74 / Symfony 7.4 fixes, Go 1.26.11
+> and Debian security updates (same tag `3.0.0`, also `latest`). If you already run 3.0.0, run the
+> [updater](#upgrade-also-from-2x) again to get them. Details: [Security updates](CHANGELOG.md#security-updates).
+
 ## What 3.0.0 is
 
 The console is a self-hosted web application for your servers: registered systems, service health,
