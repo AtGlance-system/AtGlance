@@ -11,7 +11,7 @@ Any user can be a workspace admin (`workspace_user.is_admin = 1`), whatever thei
 - **Workspace admins with the Admin role** (`rbac_id` 101) and **the super admin** (100) can change everything.
 - **Workspace admins with the User role** (102) can change only what an Admin-role workspace admin (or the super admin) allows. This access is chosen in the Add Workspace Admin form, and later through **Edit** in the Access column of the Members table. It is stored in `workspace_user.permissions`.
 
-| Access (`Workspace::PERMISSIONS`) | Default for a User-role workspace admin |
+| Access | Default for a User-role workspace admin |
 |---|---|
 | `general`: change General settings (name, description) | Yes |
 | `members`: add and remove users | Yes |
@@ -23,14 +23,13 @@ Any user can be a workspace admin (`workspace_user.is_admin = 1`), whatever thei
 - Workspace Tags can be changed by every workspace admin.
 - Tabs without access are shown greyed out, read only.
 - Only Admin-role workspace admins and the super admin can set access. A User-role workspace admin cannot change anyone's access, including their own.
-- `Workspace::allows($user, $permission)` is the check, and the server returns 403 without it.
+- The server checks this access on every request and returns 403 without it.
 - Workspace status and deleting a workspace stay super-admin only.
 
 Removing members:
 - Nobody can remove themselves or the super admin.
 - Removing a workspace admin needs `admins`; removing a user needs `members`.
 - A workspace admin with the User role cannot remove a workspace admin who has the Admin role.
-- See `AdminDashboardController::canRemoveMember()`.
 
 ## Tabs
 
@@ -61,7 +60,7 @@ Built by `App\Support\WorkspaceActivity` from the records of the workspace's sys
 | AI review (result, trigger, model) | `config_ai_validations` |
 | Vulnerability Check run (reviewed / failed / skipped) | `workspace_ai_runs` |
 | Workspace backup (finished / failed / skipped) | `workspace_backup_runs` |
-| System deregistered or reactivated, failed AI review, AI review deleted, queue reset, members added or removed, workspace settings changed, notification groups added / updated / deleted | `activity_logs` rows tagged with `workspace_id` / `system_register_id` (migration `2026_10_07_000000_add_workspace_to_activity_logs`; `ActivityRecorder::record(..., $workspaceId, $systemId)`) |
+| System deregistered or reactivated, failed AI review, AI review deleted, queue reset, members added or removed, workspace settings changed, notification groups added / updated / deleted | `activity_logs` rows tagged with `workspace_id` / `system_register_id` |
 
 The migration matches past "Deregistered / Reactivated system" log entries to their system by owner and name.
 Settings and member changes made before it are not in the timeline. Request payloads, secrets and notification
@@ -71,7 +70,7 @@ targets are never shown. The feed is only built when the tab is opened.
 
 | Table | Holds |
 |---|---|
-| `workspace_settings` | One JSON document per workspace (`App\Support\WorkspaceSettings`, defaults in `DEFAULTS`). `tags` is a list of `{key, value}`; older plain tags are read as keys with no value. |
+| `workspace_settings` | One JSON document per workspace. `tags` is a list of `{key, value}`; older plain tags are read as keys with no value. |
 | `workspace_backup_runs` | One row per workspace backup run: status, message, file path, storage key (`disk`: local, s3, nfs-<slot>, azure-<id>), `encrypted`, notes, who ran it. |
 | `workspace_notification_preferences` | A member's own choice of events and email on/off for one workspace. |
 
@@ -200,7 +199,6 @@ you do not belong to answers 404, so its existence does not leak.
 
 ## Schedules
 
-Both schedules are registered in `composer/routes/console.php` from
-`WorkspaceSettings::workspacesWith(...)`. They only run for active workspaces.
+Both schedules run in the scheduler container. They only run for active workspaces.
 The scheduler container (`schedule:work`) re-reads them every minute, so changes
 apply without a restart. Check them with `php artisan schedule:list`.

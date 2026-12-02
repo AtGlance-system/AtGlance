@@ -19,7 +19,7 @@
     Options can also be set as environment variables (used when the script is
     piped to iex, where parameters cannot be passed):
       -Dir DIR          install directory        (ATGLANCE_DIR, default %ProgramData%\AtGlance)
-      -Registry PREFIX  image registry/namespace (ATGLANCE_REGISTRY, default ghcr.io/atglance-system/atglance; atglance = Docker Hub)
+      -Registry PREFIX  image registry/namespace (ATGLANCE_REGISTRY, default atglance = Docker Hub)
       -Port PORT        web console port         (APP_PORT, default 8000)
       -KeepClone        keep the git clone this script runs from (ATGLANCE_KEEP_CLONE=1);
                         by default a clean clone is removed after a successful run

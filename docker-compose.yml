@@ -7,9 +7,8 @@
 # the MCP server at <host>:8002/mcp. Port 8000 is the web console behind the
 # built-in Caddy proxy (see the app service).
 #
-# Images default to the pinned release below; atglance_update.sh sets
-# ATGLANCE_VERSION=latest, which is the same release once it is published.
-# Local development:       see docker-compose.dev.yml (builds from source)
+# Images: Docker Hub (atglance/ce-atglance-*), tag latest. ATGLANCE_REGISTRY and ATGLANCE_VERSION in
+# .env choose another registry or tag; atglance_update.sh always deploys latest.
 #
 # Settings come from .env next to this file (see .env.example). atglance-installer.sh
 # and atglance_update.sh create it with random passwords. The passwords have no
@@ -35,7 +34,7 @@ x-app-env: &app-env
   QUEUE_CONNECTION: redis
 
 x-app: &app
-  image: ${ATGLANCE_REGISTRY:-ghcr.io/atglance-system/atglance}/ce-atglance-app:${ATGLANCE_VERSION:-latest}
+  image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-app:${ATGLANCE_VERSION:-latest}
   restart: unless-stopped
   extra_hosts:
     - "host.docker.internal:host-gateway"
@@ -122,7 +121,7 @@ services:
       retries: 10
 
   gateway:
-    image: ${ATGLANCE_REGISTRY:-ghcr.io/atglance-system/atglance}/ce-atglance-gateway:${ATGLANCE_VERSION:-latest}
+    image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-gateway:${ATGLANCE_VERSION:-latest}
     container_name: ce-atglance-gateway
     restart: unless-stopped
     ports:
@@ -142,7 +141,7 @@ services:
   # No published port: clients reach it through the gateway at <host>:8002/mcp,
   # each with their own "Authorization: Bearer atgla-..." API key. See docs/mcp.md.
   mcp:
-    image: ${ATGLANCE_REGISTRY:-ghcr.io/atglance-system/atglance}/ce-atglance-mcp:${ATGLANCE_VERSION:-latest}
+    image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-mcp:${ATGLANCE_VERSION:-latest}
     container_name: ce-atglance-mcp
     restart: unless-stopped
     labels:

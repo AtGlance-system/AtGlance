@@ -11,15 +11,11 @@ The **Backup & Restore** tab in `/admin/settings` has two separate sections:
 host crontabs keep working.
 
 Each workspace can also back up its own stored config files on its own schedule,
-with notes (`php artisan backup:workspace {id}`). See `docs/workspace-settings.md`.
-
-The logic is in `composer/app/Services/BackupService.php`, the settings in
-`composer/app/Support/BackupSettings.php`, and the commands in
-`composer/routes/console.php`.
+with notes (`php artisan backup:workspace {id}`). See [workspace-settings.md](workspace-settings.md).
 
 ## Console files in the configuration backup
 
-`BackupService::CONSOLE_FILE_ROOTS` lists them:
+They are:
 
 | Archive folder | Directory | Contents |
 |---|---|---|
@@ -44,6 +40,7 @@ interface; see [STORAGE_TARGETS.md](STORAGE_TARGETS.md).
 | Upload to S3 | Yes / No, and how many copies to keep (1-365). Needs S3 enabled on the S3 tab. |
 | Save to NFS | Yes / No, the export, and how many copies to keep. NFS Storage plugin (premium `nfs_storage`), see [NFS_STORAGE.md](NFS_STORAGE.md). |
 | Upload to Azure | Yes / No, the Azure target, and how many copies to keep. Azure Storage plugin (premium `azure_storage`), see [AZURE_STORAGE.md](AZURE_STORAGE.md). |
+| Upload to Google Drive | Yes / No, and how many copies to keep. Google Drive plugin (free), see [GOOGLE_DRIVE.md](GOOGLE_DRIVE.md). |
 
 At least one destination is required when the schedule is on. The master
 **Enable Backup and Restore** switch turns every backup off; restores still work.
@@ -65,6 +62,7 @@ as before.
 | Local copies | The same path on the local disk: `storage/app/private/backups/...` |
 | NFS | The same path on the chosen export (`/app/nfs/<slot>/backups/...`) |
 | Azure | The same path in the target's container, under its optional path prefix (`<prefix>/backups/...`) |
+| Google Drive | One folder, `My Drive/AtGlance-Backups/<folder>/`, each file under its own name; the same path is kept in the file's `appProperties` |
 | Manifests | Next to every backup: `<backup file>.manifest.json` (see [BACKUP_FORMAT.md](BACKUP_FORMAT.md)) |
 | Encrypted backups | The same names with `.enc` added, e.g. `database-backup-YYYYMMDD-HHMMSS.sql.gz.enc` |
 | Migration backups | `backups/migration/YYYY/MM/migration-backup-YYYYMMDD-HHMMSS.zip.enc` on the target chosen when it was made |
@@ -193,9 +191,6 @@ Every restore:
 - Writes an entry to `activity_logs` with the backup, the snapshot, and the
   result.
 
-The code is in `composer/app/Services/RestoreService.php` and
-`composer/app/Http/Controllers/BackupRestoreController.php`.
-
 ## Copy a backup to another target
 
 **Copy to…** next to a backup in a Restore list copies it, with its manifest, to another target
@@ -247,10 +242,3 @@ php artisan schedule:list      # shows registered backups and next due time
 php artisan backup:database    # runs the database backup now (scheduled settings)
 php artisan backup:config
 ```
-
-## Tests
-
-`tests/Feature/ScheduledBackupTest.php` and `tests/Feature/BackupRestoreTest.php`
-cover both archive formats, local copies and retention, S3 and local together,
-custom cron, settings validation, Run now, the per-section restore lists,
-database, configuration and older portal restores, and console file restores.

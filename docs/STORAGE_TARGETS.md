@@ -2,30 +2,7 @@
 
 Backups, restore and the Site Settings > Storage Targets page work through **storage targets**. A target is
 one place backups live: the console's local disk, S3, an NFS export, an Azure Blob Storage
-container. The backup engine (`App\Services\BackupService`) and restore
-(`App\Services\RestoreService`) know nothing about a target's kind; they work through the types
-in `composer/app/Support/Storage/`.
-
-## The pieces
-
-| Type | Role |
-|---|---|
-| `StorageTarget` (interface) | One target: `key()`, `label()`, `featureKey()`, `testConnection()`, `put($name, $stream)` (atomic), `get()`, `list($prefix)`, `delete()`, `stat()`, `verify($name, $sha256)` |
-| `DiskTarget` | A target backed by a Laravel filesystem disk (Flysystem). Local, S3, NFS and Azure are all disks |
-| `BackupDestination` | One place a backup type may be copied to: selected or not, copies to keep, skip message (switched off, not licensed), how to prepare the target, and the wording of the backup log |
-| `RestoreSource` | One place backups are listed from on the Restore page: a target with its folder prefixes, or an error to show |
-| `StorageTargetProvider` (interface) | Supplies one kind of target: its backup destinations for a type, its restore sources, the restore source keys it owns, the configured target to restore from, and its restorable path pattern |
-| `StorageTargets` | Registry: core first, then the storage plugins, in a fixed order. `overview()` and `usage($key)` feed the Storage Targets page |
-| `TargetStatus` | One row of the Storage Targets page: kind, name, location, state (`ready`, `locked`, `off`, `unavailable`), message, uses, and the target when it can be listed |
-| `RetentionLockedException` | Thrown by `delete()` when a retention rule still protects the object (Azure immutability). Pruning keeps the object and carries on |
-
-Providers today:
-
-| Provider | Targets | Feature | Restore source keys |
-|---|---|---|---|
-| `Support\Storage\CoreTargets` | S3, local disk | `s3_backup`, `backup_restore` (free) | `s3`, `local` |
-| `Plugins\NfsStorage\Services\NfsTargets` | one per mounted export slot | `nfs_storage` (premium) | `nfs-1` ... `nfs-4` |
-| `Plugins\AzureStorage\Services\AzureTargets` | one per Azure target | `azure_storage` (premium) | `azure-<id>` |
+container or a Google Drive. Backup and restore work the same way for every kind of target.
 
 ## What every target gets for free
 
@@ -45,7 +22,7 @@ One tab for every storage: a left pane with **Overview**, **Local**, **S3**, **N
 the storage's own settings (S3 keys, NFS exports, Azure targets). The old S3 Configuration, NFS
 Storage, Azure Storage and Storage Targets tabs open the matching pane (`?tab=storage&store=...`).
 
-- **Overview** shows `StorageTargets::overview()`: every configured target with its state and
+- **Overview** shows every configured target with its state and
   uses. When the tab opens, the page asks `GET /admin/settings/storage-targets/usage?key=<key>`
   for each target that can be listed (files under `backups/`, size, newest backup).
 - Each storage has **Keep future configuration files in this storage?** (see below).
@@ -58,17 +35,16 @@ Storage, Azure Storage and Storage Targets tabs open the matching pane (`?tab=st
 
 Every storage is available at organization level and at workspace level. Workspaces do not
 configure storages of their own: a super admin allows an organization storage for workspaces
-(`App\Support\WorkspaceStorage`, admin setting `workspace_storage_allowed`, a JSON list of
-storage keys; unset means `["s3"]`, as before), and each workspace then chooses it on its
+, and each workspace then chooses it on its
 Backups tab. A workspace only reads and writes `backups/workspace-{id}-{name}/` on it
-(`BackupService::workspacePrefix()`); paths are checked against that prefix and the backup file
+; paths are checked against that prefix and the backup file
 name pattern, so `..` or another workspace's path is refused (404).
 
-`WorkspaceStorage::target($key)` gives the ready target or the reason it cannot be used: not
+The console gives the ready target or the reason it cannot be used: not
 allowed, not licensed (`Target not licensed: ...`), switched off, unavailable. An NFS export a
 workspace backs up to counts as in use, so the controller mounts it
-(`NfsMounter::inUse()`). Licence rules are the same as for the organization: NFS and Azure are
-locked without their feature, S3 needs none. See `docs/workspace-settings.md` for the Backups
+. Licence rules are the same as for the organization: NFS and Azure are
+locked without their feature, S3 needs none. See [workspace-settings.md](workspace-settings.md) for the Backups
 tab, retention, encryption and restore.
 
 ## Where configuration files are kept
@@ -99,7 +75,7 @@ tab, retention, encryption and restore.
 
 At the top, the storage that keeps the configuration files now (also on the Storage tab). On the
 left, every storage with its state (Current, Enabled, Not licensed, Switched off, Unavailable).
-On the right, **Move configuration files** (`App\Support\ConfigMigration`):
+On the right, **Move configuration files**:
 
 1. *From* is preset to the current storage; *To* lists Local and every other enabled storage.
 2. **Analyse** (a few seconds, nothing changes): counts the files to move and their size from the
@@ -128,27 +104,4 @@ disappears silently:
   with a message (Azure: "Target not licensed: ..."), its settings are kept and nothing is
   written or deleted;
 - its restore sources are not listed, and a restore from it is refused;
-- routes and pages of the plugin answer 403 `FEATURE_NOT_LICENSED` (PluginManager).
-
-## Adding a target (for example SFTP or Google Cloud Storage)
-
-1. Add the feature to `contracts/fixtures/features.json` (tier, minimum console version) and copy
-   it to the console and site catalogs (`contracts/FEATURES.md`).
-2. Create the plugin in `composer/app/Plugins/<Name>/` with a `plugin.php` (see
-   `PLUGINS.md` in the console source): its settings model and migration, a Site Settings tab, routes.
-3. Give it a Flysystem adapter (or reuse one) and a disk name per target, e.g. `sftp-<id>`.
-   `put()` must be atomic: write under a temporary name and rename, or use an upload that only
-   becomes visible when committed.
-4. Write the provider (`implements StorageTargetProvider`):
-   - `backupDestinations()`: read the type's settings (add the keys to `BackupSettings::get()` /
-     `save()`), return one `BackupDestination` with `skipMessage` set while unlicensed;
-   - `restoreSources()`: one `RestoreSource::target()` per usable target, `RestoreSource::error()`
-     for one that cannot be used now;
-   - `owns()` / `sourceKeys()` / `restoreTarget()` for restore;
-   - `overview()`: one `TargetStatus` per configured target, also the locked and unusable ones,
-     without any network call (usage is listed later, per target).
-5. Add the provider class to `StorageTargets::BUILT_IN` (or call `StorageTargets::register()`).
-6. Add the destination to the Backup & Restore form (`admin/partials/backup-section.blade.php`) and
-   its validation (`AdminDashboardController::updateBackupRestoreSettings()`).
-7. Tests: a fake of the remote service (see `tests/Support/FakeAzureBlob.php`), the gating
-   matrix, and a dev environment with an emulator if one exists (see `dev/azure/`).
+- routes and pages of the plugin answer 403 `FEATURE_NOT_LICENSED`.
