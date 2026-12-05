@@ -18,6 +18,10 @@
 # PHP server itself is not published). The Kong API gateway runs on port 8002
 # (GATEWAY_PORT). The atglance CLI talks to the gateway, so keep 8000 and 8002 unless you
 # know you need other ports.
+# Read the whole script before running any of it: when it is piped (curl ... | sudo bash), the
+# script itself is standard input, and a command that reads stdin (docker exec -i, used for the
+# database) would swallow the rest of it, so bash stopped after the disk check without a message.
+{
 set -euo pipefail
 # Note: no "grep -q" after a pipe: it exits early, the writer gets SIGPIPE and pipefail fails the check.
 
@@ -177,3 +181,6 @@ if [ "$DOCKER_SOCKET" != /var/run/docker.sock ]; then export DOCKER_SOCKET; ok "
 export ATGLANCE_REF ATGLANCE_COMPOSE_FILE ATGLANCE_KEEP_CLONE="$KEEP_CLONE" ATGLANCE_YES=1
 # The updater removes a clean git clone this script runs from (it is the updater's own clone).
 exec bash "$UPDATER"
+
+# End of the block opened at the top (whole script read before it runs).
+}
