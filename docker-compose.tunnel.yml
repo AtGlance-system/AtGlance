@@ -78,6 +78,11 @@ services:
       QUEUE_CONNECTION: redis
       ATGLANCE_ROLE: remote-tunnel
       ATGLANCE_PROXY: "off"
+      # The console's built-in proxy (app container) forwards these pages over the Docker network,
+      # with X-Forwarded-Proto/-Host/-For. Trust the private ranges so HTTPS domains get https://
+      # links and secure cookies (else the browser blocks the CSS as mixed content). This service
+      # publishes no port: only containers on the Docker network reach it.
+      ATGLANCE_TRUSTED_PROXIES: ${ATGLANCE_SERVICE_TRUSTED_PROXIES:-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7}
       LOG_CHANNEL: stderr
       ATGLANCE_TUNNEL_SECRET: ${ATGLANCE_TUNNEL_SECRET:-}
       ATGLANCE_TUNNEL_SECRET_FILE: /run/atglance-tunnel/secret
