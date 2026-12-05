@@ -28,6 +28,10 @@
 #
 # Exit codes: 0 updated, installed or already up to date, 1 stopped before changing anything,
 #             2 updated or installed but a check failed (rollback steps are printed on an update).
+# Read the whole script before running any of it: when it is piped (curl ... | sudo bash), the
+# script itself is standard input, and a command that reads stdin (docker exec -i, used for the
+# database) would swallow the rest of it, so bash stopped after the disk check without a message.
+{
 set -euo pipefail
 # Note: no "grep -q" after a pipe: it exits early, the writer gets SIGPIPE and pipefail fails the check.
 
@@ -823,3 +827,6 @@ echo "  Backup:   $BACKUP_DIR"
 echo "  Rollback: $BACKUP_DIR/ROLLBACK.txt (previous images are tagged :$ROLLBACK_TAG)"
 
 remove_clone
+
+# End of the block opened at the top (whole script read before it runs).
+}
