@@ -23,6 +23,8 @@ troubleshooting are in [INSTALLATION-UPDATE.md](../INSTALLATION-UPDATE.md); what
 | [workspace-settings.md](workspace-settings.md) | Workspaces: members, permissions, tags, vulnerability checks, backups, schedules |
 | [notifications.md](notifications.md) | Notification channels, groups and events |
 | [mcp.md](mcp.md) | The read-only MCP server for AI tools |
+| [ai-claude-code.md](ai-claude-code.md) | 4.0.0 (upcoming): Claude Code (headless) as an AI Connect provider (`docker-compose.claude-code.yml`) |
+| [ops-tools.md](ops-tools.md) | 4.0.0 (upcoming): Ops Tools for the super administrator: Database Manager, Logs, API Manager, Metrics Database (`docker-compose.ops-tools.yml`) |
 
 ## Agent Monitoring (premium)
 

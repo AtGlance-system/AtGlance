@@ -1,5 +1,22 @@
 # Changelog
 
+## 4.0.0 (upcoming, not released)
+
+Not released yet: the `latest` and `3.0.0` images do not have these features. Overlay files for it are on this
+branch only.
+
+- **Cloud Connect** (premium): read-only Azure, AWS and Google Cloud inventory and costs, in its own container
+  (`docker-compose.cloud.yml`). Onboarding files: `integrations/<provider>/4.0.0/`.
+- **Ops Tools** (super administrator, `docker-compose.ops-tools.yml`): Database Manager, Logs, API Manager and
+  the Metrics Database, read-only and for a set time. Guide: [docs/ops-tools.md](docs/ops-tools.md).
+- **MCP**: `/mcp` page with a Chat for all users, MCP settings (what is shared with which role and workspace)
+  and more MCP tools.
+- **Claude Code (headless)** as an AI Connect provider (`docker-compose.claude-code.yml`, image
+  `atglance/ce-atglance-claude-code`). Guide: [docs/ai-claude-code.md](docs/ai-claude-code.md).
+- **Vulnerability Checks**: Stop check for a running check; one run at a time.
+- Workspaces (was Enterprise Console), Settings (was Site Settings), Cloud Resources in the top bar, circuit
+  breakers, agent and cloud notifications, PHP 8.4.
+
 ## 3.0.0 (2026-12-01)
 
 AtGlance Management Console 3.0.0 adds live server monitoring with agents, secure access to servers on

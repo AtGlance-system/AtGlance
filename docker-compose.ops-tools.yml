@@ -1,0 +1,100 @@
+# Ops Tools (super administrator only, read-only, off by default): docs/ops-tools.md.
+#   ops-phpmyadmin    phpMyAdmin on the console database, signed in as atglance_ro: SELECT only,
+#                     no session, token, job or cache tables, no password, PIN, token or secret columns. The user and its password
+#                     are created when the tools are turned on and dropped when they are turned off.
+#   ops-kong-manager  Kong Manager on a separate DB-less Kong node with the gateway's configuration
+#                     (same image): the live gateway is never changed. Caddy passes only GET, HEAD
+#                     and OPTIONS to its Admin API.
+#   ops-logs          Log viewer for every service of the stack and the console's log files. It has no
+#                     Docker access: the controller reads the logs, masks secrets and answers only while
+#                     this container runs.
+#   ops-tsdb          Adminer on Agent Monitoring's metrics database (TimescaleDB), signed in as
+#                     atglance_ro: SELECT on schema public, read-only transactions. Offered only while
+#                     Agent Monitoring is on; the user is created in the tsdb container when the tool
+#                     is turned on and dropped when it is turned off.
+#   docker compose -f docker-compose.yml -f docker-compose.ops-tools.yml up -d
+#
+# No published port. The console's Caddy serves them at /_ops/phpmyadmin/, /_ops/logs/, /_ops/kong/ and /_ops/tsdb/, and asks
+# the console (/ops-tools/authorize) before every request: only a signed-in super administrator,
+# only while the tools are on. Turned on and off on the Ops Tools page (Ctrl+Alt+X); the controller
+# starts and stops these containers. While the tools are off the console keeps them stopped
+# (ops-tools:health, every minute), also after an install or update started them.
+services:
+  ops-phpmyadmin:
+    image: phpmyadmin:5.2.2-apache
+    container_name: ce-atglance-ops-phpmyadmin
+    restart: unless-stopped
+    labels:
+      com.atglance.optional: "true"
+    environment:
+      PMA_HOST: db
+      PMA_PORT: 23306
+      # Only this server; no field to type another host.
+      PMA_ARBITRARY: 0
+      HIDE_PHP_VERSION: "true"
+      UPLOAD_LIMIT: 1M
+    depends_on:
+      db:
+        condition: service_healthy
+
+  ops-kong-manager:
+    image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-gateway:${ATGLANCE_VERSION:-latest}
+    container_name: ce-atglance-ops-kong-manager
+    restart: unless-stopped
+    labels:
+      com.atglance.optional: "true"
+    environment:
+      # Not a gateway: no proxy listener. The Admin API and Kong Manager answer on the Docker
+      # network only (Caddy's /_ops/kong-api/ and /_ops/kong/).
+      KONG_PROXY_LISTEN: "off"
+      KONG_ADMIN_LISTEN: 0.0.0.0:8001
+      KONG_ADMIN_GUI_LISTEN: 0.0.0.0:8002
+      KONG_ADMIN_GUI_PATH: /_ops/kong
+      KONG_ADMIN_GUI_API_URL: /_ops/kong-api
+      KONG_ANONYMOUS_REPORTS: "off"
+    healthcheck:
+      test: ["CMD", "kong", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  ops-logs:
+    image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-app:${ATGLANCE_VERSION:-latest}
+    container_name: ce-atglance-ops-logs
+    restart: unless-stopped
+    labels:
+      com.atglance.optional: "true"
+    # The console image's log viewer page only: no web console, no database, no .env.
+    entrypoint: ["php", "-S", "0.0.0.0:8090", "-t", "/app/ops-logs"]
+    # php -S as PID 1 ignores SIGTERM: with an init process it stops at once instead of after 10 s.
+    init: true
+    environment:
+      ATGLANCE_CONTROLLER_URL: http://controller:2375
+    # The image's own check probes the web console; this container serves only the viewer.
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8090/') === false ? 1 : 0);"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  ops-tsdb:
+    image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-app:${ATGLANCE_VERSION:-latest}
+    container_name: ce-atglance-ops-tsdb
+    restart: unless-stopped
+    labels:
+      com.atglance.optional: "true"
+    # The console image's copy of Adminer, locked to the metrics database: no web console, no .env.
+    # The page is its own router, so links and cookies keep the /_ops/tsdb/ path.
+    entrypoint: ["php", "-S", "0.0.0.0:8090", "/app/ops-tsdb/index.php"]
+    init: true
+    environment:
+      TSDB_HOST: tsdb
+      TSDB_PORT: 5432
+      TSDB_DATABASE: atglance_metrics
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8090/_ops/tsdb/') === false ? 1 : 0);"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s

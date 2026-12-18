@@ -1,0 +1,34 @@
+# Claude Code for AI Connect (optional): Claude Code in headless mode (claude -p) behind an
+# OpenAI-compatible endpoint, so AI Connect, the MCP chat and AI config reviews can use it.
+# Guide: docs/ai-claude-code.md.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.claude-code.yml up -d claude-code
+#
+# Then Settings > AI Connect: provider "Claude Code (headless)", model sonnet, opus or haiku, and an
+# Anthropic API key (sk-ant-api...) or a Claude Code token (sk-ant-oat..., from claude setup-token).
+# Or leave the key empty and set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN in .env.
+#
+# No published port: only the console reaches it (http://claude-code:8095/v1). Each request runs one
+# claude process with no tools, no MCP servers, no settings files and an empty HOME that is deleted
+# afterwards. It needs outbound HTTPS to api.anthropic.com.
+services:
+  claude-code:
+    image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-claude-code:${ATGLANCE_VERSION:-latest}
+    container_name: ce-atglance-claude-code
+    restart: unless-stopped
+    labels:
+      com.atglance.optional: "true"
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      # Requests answered at the same time (others get 429) and the limit for one answer.
+      CLAUDE_BRIDGE_CONCURRENCY: ${CLAUDE_BRIDGE_CONCURRENCY:-2}
+      CLAUDE_BRIDGE_TIMEOUT_SECONDS: ${CLAUDE_BRIDGE_TIMEOUT_SECONDS:-110}
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
