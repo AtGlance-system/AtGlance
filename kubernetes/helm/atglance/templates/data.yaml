@@ -1,0 +1,124 @@
+# Generated from kubernetes/manifests/base/data.yaml (same objects): change both.
+# MySQL 8.0 and Redis 7: inside the cluster only, on the same ports as the Docker install.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: db-data
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  {{- with .Values.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ .Values.persistence.db.size }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redis-data
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  {{- with .Values.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ .Values.persistence.redis.size }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: db
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  serviceName: db
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: db}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: db, app.kubernetes.io/part-of: atglance}
+    spec:
+      {{- include "atglance.podSpec" $ | nindent 6 }}
+      containers:
+        - name: mysql
+          image: {{ .Values.thirdPartyImages.mysql }}
+          args: ["--port=23306"]
+          env:
+            - {name: MYSQL_DATABASE, value: atglance}
+            - {name: MYSQL_USER, value: atglance}
+            - {name: MYSQL_PASSWORD, valueFrom: {secretKeyRef: {name: atglance-secrets, key: DB_PASSWORD}}}
+            - {name: MYSQL_ROOT_PASSWORD, valueFrom: {secretKeyRef: {name: {{ include "atglance.rootSecretName" $ }}, key: DB_ROOT_PASSWORD}}}
+          ports:
+            - containerPort: 23306
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "MYSQL_PWD=\"$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h 127.0.0.1 -P 23306 -uroot --silent"]
+            periodSeconds: 5
+            failureThreshold: 30
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/mysql}
+          resources: {{- toYaml .Values.resources.db | nindent 12 }}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: db-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: db}
+  ports:
+    - {port: 23306, targetPort: 23306}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  serviceName: redis
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: redis}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: redis, app.kubernetes.io/part-of: atglance}
+    spec:
+      {{- include "atglance.podSpec" $ | nindent 6 }}
+      containers:
+        - name: redis
+          image: {{ .Values.thirdPartyImages.redis }}
+          # The password comes from the environment, not the command line.
+          command: ["sh", "-c", "exec redis-server --appendonly yes --port 26379 --requirepass \"$REDIS_PASSWORD\""]
+          env:
+            - {name: REDIS_PASSWORD, valueFrom: {secretKeyRef: {name: atglance-secrets, key: REDIS_PASSWORD}}}
+          ports:
+            - containerPort: 26379
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "REDISCLI_AUTH=\"$REDIS_PASSWORD\" redis-cli -p 26379 ping | grep -q PONG"]
+            periodSeconds: 5
+          volumeMounts:
+            - {name: data, mountPath: /data}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: redis-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: redis}
+  ports:
+    - {port: 26379, targetPort: 26379}

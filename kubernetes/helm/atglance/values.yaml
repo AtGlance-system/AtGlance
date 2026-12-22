@@ -1,0 +1,113 @@
+# AtGlance CE 4.0.0 Helm chart. One release per namespace: the workloads have fixed names
+# (app, db, gateway, ...) because the console, its gateway and its controller find each other by them.
+
+image:
+  registry: atglance            # Docker Hub namespace (or your registry/namespace)
+  tag: "4.0.0"
+  pullPolicy: IfNotPresent
+  pullSecrets: []               # [{name: my-registry-secret}]
+  # Per image (app, gateway, mcp, agent-gateway, tunnel, claude-code): repository, tag, pullPolicy.
+  # Example:  overrides: {app: {tag: "4.0.1"}}
+  overrides: {}
+
+# Images of the other services.
+thirdPartyImages:
+  mysql: mysql:8.0
+  redis: redis:7-alpine
+  timescaledb: timescale/timescaledb:2.17.2-pg16
+  phpmyadmin: phpmyadmin:5.2.2-apache
+
+# Passwords. Left empty, the chart creates random ones on the first install and keeps them on
+# upgrades (Secrets atglance-secrets and atglance-db-root). Or name your own Secrets:
+#   existingSecret:      keys DB_PASSWORD, REDIS_PASSWORD, TSDB_PASSWORD, ATGLANCE_AGENT_GATEWAY_SECRET
+#   existingRootSecret:  key DB_ROOT_PASSWORD
+secrets:
+  existingSecret: ""
+  existingRootSecret: ""
+
+persistence:
+  storageClass: ""              # empty: the cluster's default class
+  # Shared by app, worker, scheduler, controller and the plugin services. On more than one node use
+  # ReadWriteMany (a class such as NFS, Azure Files or EFS).
+  appStorage: {size: 10Gi, accessMode: ReadWriteOnce}
+  db: {size: 10Gi}
+  redis: {size: 1Gi}
+  tsdb: {size: 10Gi}
+
+service:
+  console: {type: LoadBalancer, port: 8000, annotations: {}}
+  gateway: {type: LoadBalancer, port: 8002, annotations: {}}
+  tunnelConnectors: {type: LoadBalancer, port: 8443, annotations: {}}
+
+# Optional Ingress for the web console (and the gateway on its own host). TLS ends at the Ingress
+# controller, which must send X-Forwarded-Proto. Set service.console.type to ClusterIP with it.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  console: {host: console.example.com}
+  gateway: {host: ""}           # e.g. api.console.example.com; empty: no gateway Ingress
+  tls: []                       # [{secretName: console-tls, hosts: [console.example.com]}]
+
+# Optional features. Premium ones also need a licence with that feature, then the switch in Settings > Plugins.
+opsTools: {enabled: true}
+mcp: {enabled: true}
+agentMonitoring:
+  enabled: false
+  publicUrl: ""                 # address agents connect to, if not the console's own (wss://console.example.com)
+remoteTunnel:
+  enabled: false
+  publicUrl: ""                 # wss://<tunnel connectors address>:8443, shown in the Add connector wizard
+  publicNames: tunnel           # names in the tunnel gateway certificate, comma separated
+cloudConnect:
+  enabled: false
+  siteUrl: https://atglance.live
+claudeCode:
+  enabled: false
+  existingSecret: ""            # optional Secret with ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN
+
+# Horizontal Pod Autoscalers (autoscaling/v2) for the web console, the API gateway, the MCP server and
+# the Agent Monitoring web service. They scale on CPU use, in percent of the pod's CPU request, and need the
+# metrics API (metrics-server). More than one app or agent-monitoring pod needs the app-storage volume
+# on one node, or persistence.appStorage.accessMode ReadWriteMany. MCP and Agent Monitoring autoscale
+# only while switched on in the console (at 0 replicas the autoscaler pauses).
+# Gateway rate limits are counted per pod: with N pods a client can make up to N times the limit.
+# targetMemoryUtilization: empty, or a percent to also scale on memory.
+autoscaling:
+  app:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 5
+    targetCPUUtilization: 70
+    targetMemoryUtilization: ""
+    scaleDownStabilizationSeconds: 300
+  gateway:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilization: 70
+    targetMemoryUtilization: ""
+    scaleDownStabilizationSeconds: 300
+  mcp:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilization: 70
+    targetMemoryUtilization: ""
+    scaleDownStabilizationSeconds: 300
+  agentMonitoring:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 5
+    targetCPUUtilization: 70
+    targetMemoryUtilization: ""
+    scaleDownStabilizationSeconds: 300
+
+resources:
+  app: {requests: {cpu: 200m, memory: 512Mi}, limits: {memory: 1536Mi}}
+  worker: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 768Mi}}
+  scheduler: {requests: {cpu: 50m, memory: 256Mi}, limits: {memory: 512Mi}}
+  db: {requests: {cpu: 100m, memory: 512Mi}, limits: {memory: 1Gi}}
+
+nodeSelector: {}
+tolerations: []

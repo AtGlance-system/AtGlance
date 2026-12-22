@@ -1,0 +1,45 @@
+{{- if .Values.mcp.enabled }}
+# Generated from kubernetes/manifests/base/mcp.yaml (same objects): change both.
+# Read-only MCP server for AI clients, reached only through the gateway at <gateway>/mcp. Turned on
+# and off in Settings > Plugins > MCP Server (the controller scales it; off by default).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  replicas: {{ include "atglance.replicas" (dict "root" $ "kind" "Deployment" "name" "mcp" "default" 0) }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: mcp}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: mcp, app.kubernetes.io/part-of: atglance}
+    spec:
+      {{- include "atglance.podSpec" $ | nindent 6 }}
+      containers:
+        - name: mcp
+          image: {{ include "atglance.image" (dict "root" $ "name" "mcp") }}
+          imagePullPolicy: {{ include "atglance.pullPolicy" (dict "root" $ "name" "mcp") }}
+          env:
+            - {name: ATGLANCE_URL, value: "http://app:8000"}
+            # Kong sends Host "mcp:8010".
+            - {name: ATGLANCE_MCP_ALLOWED_HOSTS, value: "mcp:8010"}
+          ports:
+            - containerPort: 8010
+          readinessProbe:
+            httpGet: {path: /health, port: 8010}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: mcp}
+  ports:
+    - {port: 8010, targetPort: 8010}
+{{- end }}

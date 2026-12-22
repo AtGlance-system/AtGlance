@@ -192,6 +192,7 @@ To upgrade a manual install later, run the updater above with `--dir /opt/atglan
 | `scripts/atglance-installer.sh` / `.ps1` | First install, or upgrade, on Linux / Windows |
 | `scripts/atglance_update.sh` / `.ps1` | Upgrade an installed console (backup, image pull, database check, rollback on failure) |
 | [`integrations/`](integrations/README.md) | Cloud Connect (console 4.0.0+, premium): onboarding scripts and templates for Azure, AWS and Google Cloud, one folder per version, with SHA-256 values and curl commands |
+| [`kubernetes/`](kubernetes/README.md) | Console 4.0.0+ on Kubernetes: Kustomize manifests and a Helm chart, with autoscaling for the console, the API gateway, MCP and Agent Monitoring |
 | [`docs/`](docs/README.md) | Guides: licensing, custom domain, Agent Monitoring, Remote Tunnel, storage and backups, users and keys, notifications, SSO, MCP |
 
 ## Guides

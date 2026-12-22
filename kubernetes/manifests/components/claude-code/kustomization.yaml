@@ -1,0 +1,8 @@
+# Claude Code (headless) for AI Connect (docs/ai-claude-code.md): an OpenAI-compatible endpoint at
+# http://claude-code:8095/v1. Needs outbound HTTPS to api.anthropic.com. The key is entered in
+# Settings > AI Connect; or set ANTHROPIC_API_KEY / CLAUDE_CODE_OAUTH_TOKEN in the Secret
+# atglance-claude-code (optional).
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - claude-code.yaml

@@ -1,0 +1,111 @@
+# MySQL 8.0 and Redis 7: inside the cluster only, on the same ports as the Docker install.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: db-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redis-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: db
+spec:
+  serviceName: db
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: db}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: db, app.kubernetes.io/part-of: atglance}
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          args: ["--port=23306"]
+          env:
+            - {name: MYSQL_DATABASE, value: atglance}
+            - {name: MYSQL_USER, value: atglance}
+            - {name: MYSQL_PASSWORD, valueFrom: {secretKeyRef: {name: atglance-secrets, key: DB_PASSWORD}}}
+            - {name: MYSQL_ROOT_PASSWORD, valueFrom: {secretKeyRef: {name: atglance-db-root, key: DB_ROOT_PASSWORD}}}
+          ports:
+            - containerPort: 23306
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "MYSQL_PWD=\"$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h 127.0.0.1 -P 23306 -uroot --silent"]
+            periodSeconds: 5
+            failureThreshold: 30
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/mysql}
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {memory: 1Gi}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: db-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+spec:
+  selector: {app.kubernetes.io/name: db}
+  ports:
+    - {port: 23306, targetPort: 23306}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+spec:
+  serviceName: redis
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: redis}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: redis, app.kubernetes.io/part-of: atglance}
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          # The password comes from the environment, not the command line.
+          command: ["sh", "-c", "exec redis-server --appendonly yes --port 26379 --requirepass \"$REDIS_PASSWORD\""]
+          env:
+            - {name: REDIS_PASSWORD, valueFrom: {secretKeyRef: {name: atglance-secrets, key: REDIS_PASSWORD}}}
+          ports:
+            - containerPort: 26379
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "REDISCLI_AUTH=\"$REDIS_PASSWORD\" redis-cli -p 26379 ping | grep -q PONG"]
+            periodSeconds: 5
+          volumeMounts:
+            - {name: data, mountPath: /data}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: redis-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+spec:
+  selector: {app.kubernetes.io/name: redis}
+  ports:
+    - {port: 26379, targetPort: 26379}

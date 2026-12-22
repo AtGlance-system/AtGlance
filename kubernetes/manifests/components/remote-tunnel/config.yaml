@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: atglance-tunnel-config
+data:
+  ATGLANCE_REMOTE_TUNNEL_UPSTREAM: remote-tunnel:8000
+  ATGLANCE_REMOTE_TUNNEL_URL: http://remote-tunnel:8000
+  ATGLANCE_REMOTE_TUNNEL_EMBEDDED: "false"
+  ATGLANCE_TUNNEL_URL: http://tunnel:8081
+  # The address connectors dial, shown in the Add connector wizard: wss://<tunnel-connectors address>:8443.
+  ATGLANCE_TUNNEL_PUBLIC_URL: ""
+  # Names in the tunnel gateway's certificate (comma separated): the host names connectors use.
+  TUNNEL_PUBLIC_NAMES: tunnel

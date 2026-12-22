@@ -1,0 +1,18 @@
+# Settings shared by the console pods (app, worker, scheduler, controller and the plugin services).
+# Passwords are in the Secret atglance-secrets (see ../../README.md).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: atglance-config
+data:
+  DB_CONNECTION: mysql
+  DB_HOST: db
+  DB_PORT: "23306"
+  DB_DATABASE: atglance
+  DB_USERNAME: atglance
+  REDIS_HOST: redis
+  REDIS_PORT: "26379"
+  CACHE_STORE: redis
+  QUEUE_CONNECTION: redis
+  # The service controller (controller.yaml) answers through the Kubernetes API.
+  ATGLANCE_CONTROLLER_URL: http://controller:2375

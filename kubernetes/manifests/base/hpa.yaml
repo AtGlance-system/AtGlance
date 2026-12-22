@@ -1,0 +1,62 @@
+# Horizontal Pod Autoscalers for the web console, the API gateway and the MCP server. They scale on CPU use (percent of
+# the pods' CPU request) and need the metrics API (metrics-server). Without it they keep the current
+# replicas.
+#
+# More than one app pod needs every pod to reach the app-storage volume: one node, or a ReadWriteMany
+# storage class. Web sessions are in the database and the cache in Redis, so any pod serves any request.
+#
+# Gateway: Kong is DB-less (its routes are in the image), so every pod is the same. Its rate limits
+# are counted per pod (policy local): with N pods a client can make up to N times the limit.
+#
+# MCP: the console's MCP switch scales the Deployment to 0 (off) or 1 (on). At 0 replicas the autoscaler
+# pauses; when MCP is on it scales between minReplicas and maxReplicas.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: app
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: app}
+  minReplicas: 1
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: gateway
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: gateway}
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: mcp
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: mcp}
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300

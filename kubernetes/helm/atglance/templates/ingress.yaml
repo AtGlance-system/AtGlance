@@ -1,0 +1,36 @@
+{{- if .Values.ingress.enabled }}
+# The web console behind your Ingress controller; agents' WebSocket (/agent/v1/connect) and the
+# Remote Tunnel browser terminal need WebSocket support there (most controllers pass it through).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: console
+  labels: {{- include "atglance.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations: {{ toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls: {{ toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.console.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: console, port: {number: {{ .Values.service.console.port }}}}
+    {{- with .Values.ingress.gateway.host }}
+    - host: {{ . | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: gateway, port: {number: {{ $.Values.service.gateway.port }}}}
+    {{- end }}
+{{- end }}

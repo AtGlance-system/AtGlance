@@ -1,0 +1,13 @@
+{{- if .Values.cloudConnect.enabled }}
+# Generated from kubernetes/manifests/components/cloud-connect/config.yaml (same objects): change both.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: atglance-cloud-config
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+data:
+  ATGLANCE_CLOUD_CONNECT_UPSTREAM: cloud-connect:8000
+  ATGLANCE_CLOUD_CONNECT_URL: http://cloud-connect:8000
+  ATGLANCE_CLOUD_CONNECT_EMBEDDED: "false"
+  CLOUD_CONNECT_SITE_URL: {{ .Values.cloudConnect.siteUrl | quote }}
+{{- end }}

@@ -1,0 +1,7 @@
+# Remote Tunnel (premium, remote_tunnel): the Remote Tunnel service and the tunnel gateway. Agent
+# Tunnel connectors dial the tunnel gateway on port 8443 (service tunnel-connectors, mutual TLS).
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - config.yaml
+  - tunnel.yaml

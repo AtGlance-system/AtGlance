@@ -1,0 +1,20 @@
+{{- if .Values.agentMonitoring.enabled }}
+# Generated from kubernetes/manifests/components/agent-monitoring/config.yaml (same objects): change both.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: atglance-agents-config
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+data:
+  ATGLANCE_AGENT_GATEWAY_URL: http://agent-gateway:8091
+  # The console's Caddy sends the Servers pages and the agents API to the monitoring service.
+  ATGLANCE_AGENT_MONITORING_UPSTREAM: agent-monitoring:8000
+  ATGLANCE_AGENT_MONITORING_URL: http://agent-monitoring:8000
+  ATGLANCE_AGENT_MONITORING_EMBEDDED: "false"
+  # Address agents connect to, when it differs from the console's own (wss://console.example.com).
+  ATGLANCE_AGENT_PUBLIC_URL: {{ .Values.agentMonitoring.publicUrl | quote }}
+  TSDB_HOST: tsdb
+  TSDB_PORT: "5432"
+  TSDB_DATABASE: atglance_metrics
+  TSDB_USERNAME: atglance
+{{- end }}

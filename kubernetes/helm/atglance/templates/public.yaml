@@ -1,0 +1,28 @@
+# Entry points: the web console (Caddy, container port 8080) and the API gateway (Kong).
+apiVersion: v1
+kind: Service
+metadata:
+  name: console
+  labels: {{- include "atglance.labels" . | nindent 4 }}
+  {{- with .Values.service.console.annotations }}
+  annotations: {{ toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.console.type }}
+  selector: {app.kubernetes.io/name: app}
+  ports:
+    - {name: console, port: {{ .Values.service.console.port }}, targetPort: 8080}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  labels: {{- include "atglance.labels" . | nindent 4 }}
+  {{- with .Values.service.gateway.annotations }}
+  annotations: {{ toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.gateway.type }}
+  selector: {app.kubernetes.io/name: gateway}
+  ports:
+    - {name: gateway, port: {{ .Values.service.gateway.port }}, targetPort: 8002}

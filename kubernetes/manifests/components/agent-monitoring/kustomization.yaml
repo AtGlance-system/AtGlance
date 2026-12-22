@@ -1,0 +1,8 @@
+# Agent Monitoring (premium, agent_monitoring): TimescaleDB, the monitoring web service, the agent
+# gateway and the consumer. Needs TSDB_PASSWORD and ATGLANCE_AGENT_GATEWAY_SECRET in atglance-secrets.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - config.yaml
+  - agents.yaml
+  - hpa.yaml

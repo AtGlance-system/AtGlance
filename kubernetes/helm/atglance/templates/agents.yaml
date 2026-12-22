@@ -1,0 +1,237 @@
+{{- if .Values.agentMonitoring.enabled }}
+# Generated from kubernetes/manifests/components/agent-monitoring/agents.yaml (same objects): change both.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: tsdb-data
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  {{- with .Values.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ .Values.persistence.tsdb.size }}
+---
+# TimescaleDB (PostgreSQL 16): raw metrics (7 days), 5-minute rollups (90 days), check results, heartbeats.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: tsdb
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  serviceName: tsdb
+  replicas: {{ include "atglance.replicas" (dict "root" $ "kind" "StatefulSet" "name" "tsdb" "default" 1) }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: tsdb}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: tsdb, app.kubernetes.io/part-of: atglance}
+    spec:
+      {{- include "atglance.podSpec" $ | nindent 6 }}
+      containers:
+        - name: timescaledb
+          image: {{ .Values.thirdPartyImages.timescaledb }}
+          env:
+            - {name: POSTGRES_DB, value: atglance_metrics}
+            - {name: POSTGRES_USER, value: atglance}
+            - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: atglance-secrets, key: TSDB_PASSWORD}}}
+            - {name: TIMESCALEDB_TELEMETRY, value: "off"}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec: {command: ["pg_isready", "-U", "atglance", "-d", "atglance_metrics"]}
+            periodSeconds: 5
+            failureThreshold: 30
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 1Gi}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: tsdb-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tsdb
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: tsdb}
+  ports:
+    - {port: 5432, targetPort: 5432}
+---
+# The monitoring web service: the Servers pages, their poll endpoints and the agents API.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-monitoring
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  replicas: {{ include "atglance.replicas" (dict "root" $ "kind" "Deployment" "name" "agent-monitoring" "default" 1) }}
+  strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 1, maxUnavailable: 0}}
+  selector:
+    matchLabels: {app.kubernetes.io/name: agent-monitoring}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: agent-monitoring, app.kubernetes.io/part-of: atglance}
+    spec:
+      {{- include "atglance.podSpec" $ | nindent 6 }}
+      initContainers:
+        - name: wait-for-app-key
+          image: {{ include "atglance.image" (dict "root" $ "name" "app") }}
+          imagePullPolicy: {{ include "atglance.pullPolicy" (dict "root" $ "name" "app") }}
+          # Only the app pod writes APP_KEY into .env on the first start. A pod that started earlier would
+          # keep an empty key until restarted, so wait for it.
+          command: ["sh", "-c", "until grep -q '^APP_KEY=base64:' /app/storage/.env 2>/dev/null; do echo waiting for APP_KEY from the app pod; sleep 2; done"]
+          volumeMounts:
+            - {name: storage, mountPath: /app/storage}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+      containers:
+        - name: agent-monitoring
+          image: {{ include "atglance.image" (dict "root" $ "name" "app") }}
+          imagePullPolicy: {{ include "atglance.pullPolicy" (dict "root" $ "name" "app") }}
+          envFrom:
+            - configMapRef: {name: atglance-config}
+            - configMapRef: {name: atglance-agents-config, optional: true}
+            - configMapRef: {name: atglance-tunnel-config, optional: true}
+            - configMapRef: {name: atglance-cloud-config, optional: true}
+            - secretRef: {name: {{ include "atglance.secretName" $ }}}
+          env:
+            - {name: ATGLANCE_ROLE, value: agent-monitoring}
+            # Only the console's Caddy reaches this service; it sends X-Forwarded-Proto/-Host/-For.
+            - {name: ATGLANCE_PROXY, value: "off"}
+            - {name: ATGLANCE_TRUSTED_PROXIES, value: "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"}
+            - {name: LOG_CHANNEL, value: stderr}
+
+          ports:
+            - containerPort: 8000
+          startupProbe:
+            httpGet: {path: /up, port: 8000}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /up, port: 8000}
+            periodSeconds: 10
+          volumeMounts:
+            - {name: storage, mountPath: /app/storage}
+
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 1Gi}
+      volumes:
+        - name: storage
+          persistentVolumeClaim: {claimName: app-storage}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-monitoring
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: agent-monitoring}
+  ports:
+    - {port: 8000, targetPort: 8000}
+---
+# Stores what the agents send (the gateway's inbound stream) as agent state and time series.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-worker
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  replicas: {{ include "atglance.replicas" (dict "root" $ "kind" "Deployment" "name" "agent-worker" "default" 1) }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: agent-worker}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: agent-worker, app.kubernetes.io/part-of: atglance}
+    spec:
+      {{- include "atglance.podSpec" $ | nindent 6 }}
+      initContainers:
+        - name: wait-for-app-key
+          image: {{ include "atglance.image" (dict "root" $ "name" "app") }}
+          imagePullPolicy: {{ include "atglance.pullPolicy" (dict "root" $ "name" "app") }}
+          # Only the app pod writes APP_KEY into .env on the first start. A pod that started earlier would
+          # keep an empty key until restarted, so wait for it.
+          command: ["sh", "-c", "until grep -q '^APP_KEY=base64:' /app/storage/.env 2>/dev/null; do echo waiting for APP_KEY from the app pod; sleep 2; done"]
+          volumeMounts:
+            - {name: storage, mountPath: /app/storage}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+      containers:
+        - name: agent-worker
+          image: {{ include "atglance.image" (dict "root" $ "name" "app") }}
+          imagePullPolicy: {{ include "atglance.pullPolicy" (dict "root" $ "name" "app") }}
+          command: ["atglance-entrypoint", "php", "artisan", "agents:consume"]
+          envFrom:
+            - configMapRef: {name: atglance-config}
+            - configMapRef: {name: atglance-agents-config}
+            - secretRef: {name: {{ include "atglance.secretName" $ }}}
+          env:
+            - {name: ATGLANCE_ROLE, value: agent-worker}
+          volumeMounts:
+            - {name: storage, mountPath: /app/storage}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+      volumes:
+        - name: storage
+          persistentVolumeClaim: {claimName: app-storage}
+---
+# atglance 3.x agents connect here over WebSocket (AACP v1), through the console's Caddy at /agent/v1/connect.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-gateway
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  replicas: {{ include "atglance.replicas" (dict "root" $ "kind" "Deployment" "name" "agent-gateway" "default" 1) }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: agent-gateway}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: agent-gateway, app.kubernetes.io/part-of: atglance}
+    spec:
+      {{- include "atglance.podSpec" $ | nindent 6 }}
+      containers:
+        - name: agent-gateway
+          image: {{ include "atglance.image" (dict "root" $ "name" "agent-gateway") }}
+          imagePullPolicy: {{ include "atglance.pullPolicy" (dict "root" $ "name" "agent-gateway") }}
+          env:
+            - {name: ATGLANCE_APP_URL, value: "http://agent-monitoring:8000"}
+            - {name: REDIS_ADDR, value: "redis:26379"}
+            - name: GATEWAY_INSTANCE_ID
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - {name: REDIS_PASSWORD, valueFrom: {secretKeyRef: {name: atglance-secrets, key: REDIS_PASSWORD}}}
+            - {name: ATGLANCE_AGENT_GATEWAY_SECRET, valueFrom: {secretKeyRef: {name: atglance-secrets, key: ATGLANCE_AGENT_GATEWAY_SECRET}}}
+          ports:
+            - containerPort: 8090
+            - containerPort: 8091
+          readinessProbe:
+            tcpSocket: {port: 8090}
+            periodSeconds: 10
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-gateway
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: agent-gateway}
+  ports:
+    - {name: agents, port: 8090, targetPort: 8090}
+    - {name: internal, port: 8091, targetPort: 8091}
+{{- end }}

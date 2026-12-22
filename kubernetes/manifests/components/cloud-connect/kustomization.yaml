@@ -1,0 +1,7 @@
+# Cloud Connect (premium, cloud_connect_azure / cloud_connect_aws / cloud_connect_gcp): Cloud
+# Resources, Cloud Connections, the cloud API and the syncs. The only pod that calls the clouds.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - config.yaml
+  - cloud-connect.yaml

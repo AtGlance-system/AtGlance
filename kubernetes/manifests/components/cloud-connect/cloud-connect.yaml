@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloud-connect
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: cloud-connect}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: cloud-connect, app.kubernetes.io/part-of: atglance}
+    spec:
+      initContainers:
+        - name: wait-for-app-key
+          image: atglance/ce-atglance-app:4.0.0
+          # Only the app pod writes APP_KEY into .env on the first start. A pod that started earlier would
+          # keep an empty key until restarted, so wait for it.
+          command: ["sh", "-c", "until grep -q '^APP_KEY=base64:' /app/storage/.env 2>/dev/null; do echo waiting for APP_KEY from the app pod; sleep 2; done"]
+          volumeMounts:
+            - {name: storage, mountPath: /app/storage}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+      containers:
+        - name: cloud-connect
+          image: atglance/ce-atglance-app:4.0.0
+          envFrom:
+            - configMapRef: {name: atglance-config}
+            - configMapRef: {name: atglance-agents-config, optional: true}
+            - configMapRef: {name: atglance-tunnel-config, optional: true}
+            - configMapRef: {name: atglance-cloud-config, optional: true}
+            - secretRef: {name: atglance-secrets}
+          env:
+            - {name: ATGLANCE_ROLE, value: cloud-connect}
+            # Only the console's Caddy reaches this service; it sends X-Forwarded-Proto/-Host/-For.
+            - {name: ATGLANCE_PROXY, value: "off"}
+            - {name: ATGLANCE_TRUSTED_PROXIES, value: "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"}
+            - {name: LOG_CHANNEL, value: stderr}
+
+          ports:
+            - containerPort: 8000
+          startupProbe:
+            httpGet: {path: /up, port: 8000}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /up, port: 8000}
+            periodSeconds: 10
+          volumeMounts:
+            - {name: storage, mountPath: /app/storage}
+
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 1Gi}
+      volumes:
+        - name: storage
+          persistentVolumeClaim: {claimName: app-storage}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cloud-connect
+spec:
+  selector: {app.kubernetes.io/name: cloud-connect}
+  ports:
+    - {port: 8000, targetPort: 8000}

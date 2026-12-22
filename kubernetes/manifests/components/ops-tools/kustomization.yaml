@@ -1,0 +1,8 @@
+# Ops Tools (super administrator, read-only, off by default; docs/ops-tools.md). The controller
+# scales these from 0 to 1 when they are turned on (Ctrl+Alt+X) and back when they are turned off.
+# The console's Caddy serves them at /_ops/... and asks the console before every request.
+# "kubectl apply" sets them to 0 again: turn them on again afterwards.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - ops-tools.yaml
