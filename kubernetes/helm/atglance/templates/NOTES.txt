@@ -1,0 +1,19 @@
+AtGlance {{ .Chart.AppVersion }} is starting in namespace {{ .Release.Namespace }}. The first start runs the
+database migrations (1-2 minutes):
+
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/app --timeout=10m
+
+Web console:
+{{- if .Values.ingress.enabled }}
+  http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.console.host }}
+{{- else if eq .Values.service.console.type "LoadBalancer" }}
+  kubectl -n {{ .Release.Namespace }} get svc console     # EXTERNAL-IP, port {{ .Values.service.console.port }}
+{{- else }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/console {{ .Values.service.console.port }}:{{ .Values.service.console.port }}
+{{- end }}
+Open it, run the setup wizard, then add a licence in Admin Settings > Licence.
+
+atglance CLI and AI clients (/mcp): the gateway service, port {{ .Values.service.gateway.port }}
+  kubectl -n {{ .Release.Namespace }} get svc gateway
+
+Never port-forward the app pod's port 8000: that skips the console's proxy (Ops Tools, plugin pages).

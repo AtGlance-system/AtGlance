@@ -1,0 +1,132 @@
+# Generated from kubernetes/manifests/base/controller.yaml (same objects): change both.
+# Service controller (console image, composer/bin/controller.php with ATGLANCE_CONTROLLER_RUNTIME=kubernetes).
+# The console asks it to start and stop the optional services (Plugins, AI Connect, Ops Tools): it
+# scales their workloads between 0 and 1 replicas. It also reads pod logs for the Ops Tools log
+# viewer, restarts the database pod on request and creates the read-only database users of Ops
+# Tools. It never runs the web console. No authentication of its own: only the console's pods
+# may reach it (NetworkPolicy below, where the network plugin enforces it).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: atglance-controller
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: atglance-controller
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+rules:
+  # Read the stack's state.
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods, pods/log]
+    verbs: [get, list]
+  # Start and stop only the optional workloads.
+  - apiGroups: [apps]
+    resources: [deployments/scale, statefulsets/scale]
+    resourceNames: [mcp, claude-code, ops-phpmyadmin, ops-kong-manager, ops-logs, ops-tsdb,
+                    tsdb, agent-monitoring, agent-gateway, agent-worker, cloud-connect, remote-tunnel, tunnel]
+    verbs: [get, patch]
+  # Ops Tools > Restart database: the StatefulSet starts the pod again.
+  - apiGroups: [""]
+    resources: [pods]
+    resourceNames: [db-0]
+    verbs: [delete]
+  # CPU and memory on the Ops Tools page (with metrics-server installed).
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: atglance-controller
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: atglance-controller
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: atglance-controller
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: controller
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: controller}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: controller, app.kubernetes.io/part-of: atglance}
+    spec:
+      {{- include "atglance.podSpec" $ | nindent 6 }}
+      serviceAccountName: atglance-controller
+      containers:
+        - name: controller
+          image: {{ include "atglance.image" (dict "root" $ "name" "app") }}
+          imagePullPolicy: {{ include "atglance.pullPolicy" (dict "root" $ "name" "app") }}
+          command: ["atglance-entrypoint", "php", "/app/bin/controller.php"]
+          envFrom:
+            - configMapRef: {name: atglance-config}
+            - configMapRef: {name: atglance-agents-config, optional: true}
+            - configMapRef: {name: atglance-tunnel-config, optional: true}
+            - configMapRef: {name: atglance-cloud-config, optional: true}
+            - secretRef: {name: {{ include "atglance.secretName" $ }}}
+          env:
+            - {name: ATGLANCE_ROLE, value: controller}
+            - {name: ATGLANCE_CONTROLLER_RUNTIME, value: kubernetes}
+            - name: ATGLANCE_K8S_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+            # Creates and drops the read-only MySQL user of Ops Tools (atglance_ro).
+            - {name: DB_ROOT_PASSWORD, valueFrom: {secretKeyRef: {name: {{ include "atglance.rootSecretName" $ }}, key: DB_ROOT_PASSWORD}}}
+          ports:
+            - containerPort: 2375
+          readinessProbe:
+            tcpSocket: {port: 2375}
+            periodSeconds: 10
+          # The log viewer lists the console's log files on the storage volume.
+          volumeMounts:
+            - {name: storage, mountPath: /app/storage}
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {memory: 256Mi}
+      volumes:
+        - name: storage
+          persistentVolumeClaim: {claimName: app-storage}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: controller
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: controller}
+  ports:
+    - {port: 2375, targetPort: 2375}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: controller
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: controller}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [app, worker, scheduler, ops-logs, agent-monitoring, remote-tunnel, cloud-connect]
+      ports:
+        - port: 2375

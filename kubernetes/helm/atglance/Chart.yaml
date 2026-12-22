@@ -1,0 +1,10 @@
+apiVersion: v2
+name: atglance
+description: AtGlance Community Edition management console (web console, API, gateway, optional plugins)
+type: application
+version: 4.0.0
+appVersion: "4.0.0"
+home: https://atglance.live
+sources:
+  - https://github.com/AtGlance-system/atGlance
+keywords: [atglance, monitoring, configuration, backup]

@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: atglance-cloud-config
+data:
+  ATGLANCE_CLOUD_CONNECT_UPSTREAM: cloud-connect:8000
+  ATGLANCE_CLOUD_CONNECT_URL: http://cloud-connect:8000
+  ATGLANCE_CLOUD_CONNECT_EMBEDDED: "false"
+  CLOUD_CONNECT_SITE_URL: https://atglance.live

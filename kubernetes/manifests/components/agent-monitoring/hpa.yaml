@@ -1,0 +1,19 @@
+# Horizontal Pod Autoscaler for the monitoring web service (the Servers pages, their poll endpoints and
+# the agents API). It scales on CPU use and needs the metrics API (metrics-server). When the plugin is
+# switched off the controller scales the Deployment to 0 and the autoscaler pauses.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: agent-monitoring
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: agent-monitoring}
+  minReplicas: 1
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300

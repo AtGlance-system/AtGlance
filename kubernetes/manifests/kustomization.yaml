@@ -1,0 +1,24 @@
+# AtGlance Community Edition 4.0.0 on Kubernetes (Kustomize). See ../README.md.
+#
+#   kubectl apply -k kubernetes/manifests
+#
+# Optional features: uncomment their component below. Premium ones also need a licence with
+# that feature (Admin Settings > Licence), then the switch in Settings > Plugins.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: atglance
+resources:
+  - base
+components:
+  - components/ops-tools          # Ops Tools for the super administrator (Ctrl+Alt+X)
+  # - components/agent-monitoring # premium: agent_monitoring
+  # - components/remote-tunnel    # premium: remote_tunnel
+  # - components/cloud-connect    # premium: cloud_connect_azure / _aws / _gcp
+  # - components/claude-code      # AI Connect provider "Claude Code (headless)"
+images:
+  - {name: atglance/ce-atglance-app, newTag: "4.0.0"}
+  - {name: atglance/ce-atglance-gateway, newTag: "4.0.0"}
+  - {name: atglance/ce-atglance-mcp, newTag: "4.0.0"}
+  - {name: atglance/ce-atglance-agent-gateway, newTag: "4.0.0"}
+  - {name: atglance/ce-atglance-tunnel, newTag: "4.0.0"}
+  - {name: atglance/ce-atglance-claude-code, newTag: "4.0.0"}

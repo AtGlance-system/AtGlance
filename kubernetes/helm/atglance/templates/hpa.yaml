@@ -1,0 +1,36 @@
+{{- /*
+Horizontal Pod Autoscalers for the web console (app), the API gateway, the MCP server and the Agent Monitoring web
+service. Same objects as kubernetes/manifests/base/hpa.yaml and components/agent-monitoring/hpa.yaml.
+They need the metrics API (metrics-server); without it they keep the current replicas. When the
+console switches MCP or Agent Monitoring off, the controller scales it to 0 and its autoscaler pauses.
+*/ -}}
+{{- $targets := list (dict "name" "app" "cfg" .Values.autoscaling.app "on" true) (dict "name" "gateway" "cfg" .Values.autoscaling.gateway "on" true) (dict "name" "mcp" "cfg" .Values.autoscaling.mcp "on" .Values.mcp.enabled) (dict "name" "agent-monitoring" "cfg" .Values.autoscaling.agentMonitoring "on" .Values.agentMonitoring.enabled) }}
+{{- range $targets }}
+{{- if and .on .cfg.enabled }}
+{{- $cfg := .cfg }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ .name }}
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: {{ .name }}}
+  minReplicas: {{ $cfg.minReplicas }}
+  maxReplicas: {{ $cfg.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: {{ $cfg.targetCPUUtilization }}}
+    {{- with $cfg.targetMemoryUtilization }}
+    - type: Resource
+      resource:
+        name: memory
+        target: {type: Utilization, averageUtilization: {{ . }}}
+    {{- end }}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: {{ $cfg.scaleDownStabilizationSeconds }}
+{{- end }}
+{{- end }}

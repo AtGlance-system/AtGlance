@@ -1,0 +1,165 @@
+# The console image in three roles: app (web console + API behind the built-in Caddy proxy), worker
+# and scheduler. They share the storage volume: it holds .env (APP_KEY, written by the app pod on its
+# first start), uploaded files and the logs. All pods that mount it must reach the same volume: on
+# a cluster with more than one node, use a ReadWriteMany storage class (NFS, Azure Files, EFS, ...).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: app-storage
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+spec:
+  # No replicas field: the HorizontalPodAutoscaler "app" (hpa.yaml) sets it, and kubectl apply keeps its value.
+  strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 1, maxUnavailable: 0}}
+  selector:
+    matchLabels: {app.kubernetes.io/name: app}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: app, app.kubernetes.io/part-of: atglance}
+    spec:
+      containers:
+        - name: app
+          image: atglance/ce-atglance-app:4.0.0
+          envFrom:
+            - configMapRef: {name: atglance-config}
+            # Created by the optional components; absent ones are skipped.
+            - configMapRef: {name: atglance-agents-config, optional: true}
+            - configMapRef: {name: atglance-tunnel-config, optional: true}
+            - configMapRef: {name: atglance-cloud-config, optional: true}
+            # DB_PASSWORD, REDIS_PASSWORD (and for Agent Monitoring TSDB_PASSWORD, ATGLANCE_AGENT_GATEWAY_SECRET).
+            - secretRef: {name: atglance-secrets}
+          env:
+            - {name: ATGLANCE_ROLE, value: app}
+          ports:
+            # 8080: Caddy, the console's front door (12 MB request limit, Ops Tools and plugin routing).
+            # 8000: the PHP server, for the gateway and the plugin services only. Never publish it.
+            - {name: console, containerPort: 8080}
+            - {name: php, containerPort: 8000}
+          startupProbe:
+            httpGet: {path: /up, port: 8000}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /up, port: 8080}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /up, port: 8000}
+            periodSeconds: 20
+            failureThreshold: 6
+          volumeMounts:
+            - {name: storage, mountPath: /app/storage}
+          resources:
+            requests: {cpu: 200m, memory: 512Mi}
+            limits: {memory: 1536Mi}
+      volumes:
+        - name: storage
+          persistentVolumeClaim: {claimName: app-storage}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: app
+spec:
+  selector: {app.kubernetes.io/name: app}
+  ports:
+    - {name: console, port: 8080, targetPort: 8080}
+    - {name: php, port: 8000, targetPort: 8000}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: worker}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: worker, app.kubernetes.io/part-of: atglance}
+    spec:
+      initContainers:
+        - name: wait-for-app-key
+          image: atglance/ce-atglance-app:4.0.0
+          # Only the app pod writes APP_KEY into .env on the first start. A pod that started earlier would
+          # keep an empty key until restarted, so wait for it.
+          command: ["sh", "-c", "until grep -q '^APP_KEY=base64:' /app/storage/.env 2>/dev/null; do echo waiting for APP_KEY from the app pod; sleep 2; done"]
+          volumeMounts:
+            - {name: storage, mountPath: /app/storage}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+      containers:
+        - name: worker
+          image: atglance/ce-atglance-app:4.0.0
+          command: ["atglance-entrypoint", "php", "artisan", "queue:work", "redis", "--tries=5", "--backoff=30,60,120,300,600", "--timeout=60", "--sleep=3", "--max-jobs=1000"]
+          envFrom:
+            - configMapRef: {name: atglance-config}
+            # Created by the optional components; absent ones are skipped.
+            - configMapRef: {name: atglance-agents-config, optional: true}
+            - configMapRef: {name: atglance-tunnel-config, optional: true}
+            - configMapRef: {name: atglance-cloud-config, optional: true}
+            # DB_PASSWORD, REDIS_PASSWORD (and for Agent Monitoring TSDB_PASSWORD, ATGLANCE_AGENT_GATEWAY_SECRET).
+            - secretRef: {name: atglance-secrets}
+          env:
+            - {name: ATGLANCE_ROLE, value: worker}
+          volumeMounts:
+            - {name: storage, mountPath: /app/storage}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 768Mi}
+      volumes:
+        - name: storage
+          persistentVolumeClaim: {claimName: app-storage}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scheduler
+spec:
+  replicas: 1   # exactly one
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: scheduler}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: scheduler, app.kubernetes.io/part-of: atglance}
+    spec:
+      initContainers:
+        - name: wait-for-app-key
+          image: atglance/ce-atglance-app:4.0.0
+          # Only the app pod writes APP_KEY into .env on the first start. A pod that started earlier would
+          # keep an empty key until restarted, so wait for it.
+          command: ["sh", "-c", "until grep -q '^APP_KEY=base64:' /app/storage/.env 2>/dev/null; do echo waiting for APP_KEY from the app pod; sleep 2; done"]
+          volumeMounts:
+            - {name: storage, mountPath: /app/storage}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+      containers:
+        - name: scheduler
+          image: atglance/ce-atglance-app:4.0.0
+          command: ["atglance-entrypoint", "php", "artisan", "schedule:work"]
+          envFrom:
+            - configMapRef: {name: atglance-config}
+            # Created by the optional components; absent ones are skipped.
+            - configMapRef: {name: atglance-agents-config, optional: true}
+            - configMapRef: {name: atglance-tunnel-config, optional: true}
+            - configMapRef: {name: atglance-cloud-config, optional: true}
+            # DB_PASSWORD, REDIS_PASSWORD (and for Agent Monitoring TSDB_PASSWORD, ATGLANCE_AGENT_GATEWAY_SECRET).
+            - secretRef: {name: atglance-secrets}
+          env:
+            - {name: ATGLANCE_ROLE, value: scheduler}
+          volumeMounts:
+            - {name: storage, mountPath: /app/storage}
+          resources:
+            requests: {cpu: 50m, memory: 256Mi}
+            limits: {memory: 512Mi}
+      volumes:
+        - name: storage
+          persistentVolumeClaim: {claimName: app-storage}

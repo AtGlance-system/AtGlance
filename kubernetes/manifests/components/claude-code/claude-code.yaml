@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: claude-code
+spec:
+  replicas: 0
+  selector:
+    matchLabels: {app.kubernetes.io/name: claude-code}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: claude-code, app.kubernetes.io/part-of: atglance}
+    spec:
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: claude-code
+          image: atglance/ce-atglance-claude-code:4.0.0
+          envFrom:
+            - secretRef: {name: atglance-claude-code, optional: true}
+          env:
+            - {name: CLAUDE_BRIDGE_CONCURRENCY, value: "2"}
+            - {name: CLAUDE_BRIDGE_TIMEOUT_SECONDS, value: "110"}
+          ports:
+            - containerPort: 8095
+          readinessProbe:
+            httpGet: {path: /health, port: 8095}
+            periodSeconds: 10
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 1Gi}
+      volumes:
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: claude-code
+spec:
+  selector: {app.kubernetes.io/name: claude-code}
+  ports:
+    - {port: 8095, targetPort: 8095}

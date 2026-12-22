@@ -1,0 +1,180 @@
+{{- if .Values.opsTools.enabled }}
+# Generated from kubernetes/manifests/components/ops-tools/ops-tools.yaml (same objects): change both.
+# phpMyAdmin on the console database, signed in as atglance_ro (SELECT only, no secret columns).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ops-phpmyadmin
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  replicas: {{ include "atglance.replicas" (dict "root" $ "kind" "Deployment" "name" "ops-phpmyadmin" "default" 0) }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: ops-phpmyadmin}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: ops-phpmyadmin, app.kubernetes.io/part-of: atglance}
+    spec:
+      {{- include "atglance.podSpec" $ | nindent 6 }}
+      containers:
+        - name: phpmyadmin
+          image: {{ .Values.thirdPartyImages.phpmyadmin }}
+          env:
+            - {name: PMA_HOST, value: db}
+            - {name: PMA_PORT, value: "23306"}
+            - {name: PMA_ARBITRARY, value: "0"}
+            - {name: HIDE_PHP_VERSION, value: "true"}
+            - {name: UPLOAD_LIMIT, value: 1M}
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            tcpSocket: {port: 80}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ops-phpmyadmin
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: ops-phpmyadmin}
+  ports:
+    - {port: 80, targetPort: 80}
+---
+# Kong Manager on a separate DB-less Kong node with the gateway's configuration: the live gateway
+# is never changed. Caddy passes only GET, HEAD and OPTIONS to its Admin API.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ops-kong-manager
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  replicas: {{ include "atglance.replicas" (dict "root" $ "kind" "Deployment" "name" "ops-kong-manager" "default" 0) }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: ops-kong-manager}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: ops-kong-manager, app.kubernetes.io/part-of: atglance}
+    spec:
+      {{- include "atglance.podSpec" $ | nindent 6 }}
+      containers:
+        - name: kong
+          image: {{ include "atglance.image" (dict "root" $ "name" "gateway") }}
+          imagePullPolicy: {{ include "atglance.pullPolicy" (dict "root" $ "name" "gateway") }}
+          env:
+            - {name: KONG_PROXY_LISTEN, value: "off"}
+            - {name: KONG_ADMIN_LISTEN, value: "0.0.0.0:8001"}
+            - {name: KONG_ADMIN_GUI_LISTEN, value: "0.0.0.0:8002"}
+            - {name: KONG_ADMIN_GUI_PATH, value: /_ops/kong}
+            - {name: KONG_ADMIN_GUI_API_URL, value: /_ops/kong-api}
+            - {name: KONG_ANONYMOUS_REPORTS, value: "off"}
+            - {name: KONG_NGINX_WORKER_PROCESSES, value: "1"}
+          ports:
+            - containerPort: 8001
+            - containerPort: 8002
+          readinessProbe:
+            exec: {command: ["kong", "health"]}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ops-kong-manager
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: ops-kong-manager}
+  ports:
+    - {name: admin, port: 8001, targetPort: 8001}
+    - {name: gui, port: 8002, targetPort: 8002}
+---
+# Log viewer page only: no web console, no database, no .env. The controller reads the logs.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ops-logs
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  replicas: {{ include "atglance.replicas" (dict "root" $ "kind" "Deployment" "name" "ops-logs" "default" 0) }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: ops-logs}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: ops-logs, app.kubernetes.io/part-of: atglance}
+    spec:
+      {{- include "atglance.podSpec" $ | nindent 6 }}
+      containers:
+        - name: ops-logs
+          image: {{ include "atglance.image" (dict "root" $ "name" "app") }}
+          imagePullPolicy: {{ include "atglance.pullPolicy" (dict "root" $ "name" "app") }}
+          command: ["php", "-S", "0.0.0.0:8090", "-t", "/app/ops-logs"]
+          env:
+            - {name: ATGLANCE_CONTROLLER_URL, value: "http://controller:2375"}
+          ports:
+            - containerPort: 8090
+          readinessProbe:
+            tcpSocket: {port: 8090}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ops-logs
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: ops-logs}
+  ports:
+    - {port: 8090, targetPort: 8090}
+---
+# Adminer on Agent Monitoring's metrics database, signed in as atglance_ro (read-only transactions).
+# Offered only while Agent Monitoring is on.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ops-tsdb
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  replicas: {{ include "atglance.replicas" (dict "root" $ "kind" "Deployment" "name" "ops-tsdb" "default" 0) }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: ops-tsdb}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: ops-tsdb, app.kubernetes.io/part-of: atglance}
+    spec:
+      {{- include "atglance.podSpec" $ | nindent 6 }}
+      containers:
+        - name: ops-tsdb
+          image: {{ include "atglance.image" (dict "root" $ "name" "app") }}
+          imagePullPolicy: {{ include "atglance.pullPolicy" (dict "root" $ "name" "app") }}
+          command: ["php", "-S", "0.0.0.0:8090", "/app/ops-tsdb/index.php"]
+          env:
+            - {name: TSDB_HOST, value: tsdb}
+            - {name: TSDB_PORT, value: "5432"}
+            - {name: TSDB_DATABASE, value: atglance_metrics}
+          ports:
+            - containerPort: 8090
+          readinessProbe:
+            tcpSocket: {port: 8090}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ops-tsdb
+  labels: {{- include "atglance.labels" $ | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: ops-tsdb}
+  ports:
+    - {port: 8090, targetPort: 8090}
+{{- end }}

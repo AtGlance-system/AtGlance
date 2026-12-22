@@ -1,0 +1,24 @@
+# Entry points. LoadBalancer gives each an address on clouds (and localhost on Docker Desktop).
+# Behind an Ingress or your own load balancer, change both to ClusterIP and route:
+#   web console:  service console, port 8000 (Caddy). Send X-Forwarded-Proto when TLS ends there.
+#   API gateway:  service gateway, port 8002 (atglance CLI, /mcp, agents' API calls).
+# The CLI uses http(s)://<gateway address>:8002; agents connect to ws(s)://<console address>/agent/v1/connect.
+apiVersion: v1
+kind: Service
+metadata:
+  name: console
+spec:
+  type: LoadBalancer
+  selector: {app.kubernetes.io/name: app}
+  ports:
+    - {name: console, port: 8000, targetPort: 8080}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+spec:
+  type: LoadBalancer
+  selector: {app.kubernetes.io/name: gateway}
+  ports:
+    - {name: gateway, port: 8002, targetPort: 8002}

@@ -1,0 +1,38 @@
+# Read-only MCP server for AI clients, reached only through the gateway at <gateway>/mcp. Turned on
+# and off in Settings > Plugins > MCP Server (the controller scales it; off by default).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp
+spec:
+  replicas: 0
+  selector:
+    matchLabels: {app.kubernetes.io/name: mcp}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: mcp, app.kubernetes.io/part-of: atglance}
+    spec:
+      containers:
+        - name: mcp
+          image: atglance/ce-atglance-mcp:4.0.0
+          env:
+            - {name: ATGLANCE_URL, value: "http://app:8000"}
+            # Kong sends Host "mcp:8010".
+            - {name: ATGLANCE_MCP_ALLOWED_HOSTS, value: "mcp:8010"}
+          ports:
+            - containerPort: 8010
+          readinessProbe:
+            httpGet: {path: /health, port: 8010}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp
+spec:
+  selector: {app.kubernetes.io/name: mcp}
+  ports:
+    - {port: 8010, targetPort: 8010}
