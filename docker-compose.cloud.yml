@@ -46,6 +46,7 @@ services:
   cloud-connect:
     image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-app:${ATGLANCE_VERSION:-latest}
     container_name: ce-atglance-cloud-connect
+    networks: [default, data, control]
     # An init process forwards the stop signal to the web server, its scheduler and its worker.
     init: true
     restart: unless-stopped

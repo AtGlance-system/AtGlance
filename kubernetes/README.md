@@ -205,6 +205,22 @@ Code off: switch them on again in the console after a rollback.
 > 8000: that is the PHP server behind the console's proxy, and Ops Tools (`/_ops/...`), Agent Monitoring, Remote
 > Tunnel and Cloud Connect pages answer 404 or fail there.
 
+## Network policies
+
+The chart (`networkPolicies.enabled`, on by default) and the manifests restrict who may connect to what:
+
+| Pod | Accepts connections from | May connect to |
+|---|---|---|
+| `db` (23306) | app, worker, scheduler, controller, agent-monitoring, agent-worker, remote-tunnel, cloud-connect, ops-phpmyadmin | nothing |
+| `redis` (26379) | the same, plus agent-gateway, without ops-phpmyadmin | nothing |
+| `tsdb` (5432) | app, worker, scheduler, controller, agent-monitoring, agent-worker, ops-tsdb | nothing |
+| `mcp` (8010) | gateway | app (8000) and DNS |
+| `controller` (2375) | the console's own pods | (not restricted) |
+
+They take effect only with a network plugin that enforces NetworkPolicy (Calico, Cilium, Antrea, ...). Docker
+Desktop's built-in Kubernetes does not. Turn them off with `--set networkPolicies.enabled=false`, or drop
+`network-policies.yaml` from the kustomization.
+
 ## Autoscaling
 
 Four Deployments have a HorizontalPodAutoscaler (`autoscaling/v2`) that scales on CPU use, in percent of the pod's

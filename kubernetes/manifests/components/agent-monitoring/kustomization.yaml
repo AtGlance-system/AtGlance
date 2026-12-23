@@ -6,3 +6,4 @@ resources:
   - config.yaml
   - agents.yaml
   - hpa.yaml
+  - network-policies.yaml

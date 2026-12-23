@@ -50,6 +50,7 @@ services:
   agent-monitoring:
     image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-app:${ATGLANCE_VERSION:-latest}
     container_name: ce-atglance-agent-monitoring
+    networks: [default, data, control]
     restart: unless-stopped
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -87,6 +88,7 @@ services:
   agent-worker:
     image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-app:${ATGLANCE_VERSION:-latest}
     container_name: ce-atglance-agent-worker
+    networks: [default, data]
     restart: unless-stopped
     command: php artisan agents:consume
     extra_hosts:
@@ -118,6 +120,8 @@ services:
   agent-gateway:
     image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-agent-gateway:${ATGLANCE_VERSION:-latest}
     container_name: ce-atglance-agent-gateway
+    # Redis only (data); agents connect through the console proxy (default).
+    networks: [default, data]
     restart: unless-stopped
     environment:
       ATGLANCE_AGENT_GATEWAY_SECRET: ${ATGLANCE_AGENT_GATEWAY_SECRET}
@@ -138,6 +142,8 @@ services:
   tsdb:
     image: timescale/timescaledb:2.17.2-pg16
     container_name: ce-atglance-tsdb
+    # Internal data network only: no internet, not reachable from the gateway or plugins.
+    networks: [data]
     restart: unless-stopped
     environment:
       POSTGRES_DB: atglance_metrics
