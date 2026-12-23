@@ -1,0 +1,71 @@
+# Who may talk to whom (4.0.0). Enforced only when the cluster's network plugin supports
+# NetworkPolicy (Calico, Cilium, Antrea, ...); otherwise these have no effect.
+#   db, redis  only the console's own pods; no egress at all.
+#   mcp        only from the gateway; it may call only the app (and DNS). No internet.
+# The controller's own policy is in controller.yaml; tsdb's is in components/agent-monitoring.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: db}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [app, worker, scheduler, controller, agent-monitoring, agent-worker, remote-tunnel, cloud-connect, ops-phpmyadmin]
+      ports:
+        - port: 23306
+  egress: []
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: redis
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: redis}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [app, worker, scheduler, controller, agent-monitoring, agent-worker, agent-gateway, remote-tunnel, cloud-connect]
+      ports:
+        - port: 26379
+  egress: []
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mcp
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: mcp}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: gateway}
+      ports:
+        - port: 8010
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: app}
+      ports:
+        - port: 8000
+    # DNS, to resolve the app's service name.
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}

@@ -50,6 +50,9 @@ ingress:
   tls: []                       # [{secretName: console-tls, hosts: [console.example.com]}]
 
 # Optional features. Premium ones also need a licence with that feature, then the switch in Settings > Plugins.
+# NetworkPolicies for the database, Redis, TimescaleDB and the MCP server (4.0.0). They need a
+# network plugin that enforces NetworkPolicy; on others they are ignored.
+networkPolicies: {enabled: true}
 opsTools: {enabled: true}
 mcp: {enabled: true}
 agentMonitoring:

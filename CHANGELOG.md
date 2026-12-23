@@ -14,6 +14,11 @@ branch only.
 - **Claude Code (headless)** as an AI Connect provider (`docker-compose.claude-code.yml`, image
   `atglance/ce-atglance-claude-code`). Guide: [docs/ai-claude-code.md](docs/ai-claude-code.md).
 - **Vulnerability Checks**: Stop check for a running check; one run at a time.
+- **Network isolation**: the compose files use four networks. MySQL, Redis and TimescaleDB sit on an
+  internal `data` network (no internet) with only the containers that use them; the controller is on
+  `control`; the MCP server on an internal `mcp` network with the gateway and the app. Kubernetes:
+  NetworkPolicies for db, redis, tsdb and mcp (`networkPolicies.enabled` in the chart). Containers you
+  added that use the database must join `atglance_data`.
 - Workspaces (was Enterprise Console), Settings (was Site Settings), Cloud Resources in the top bar, circuit
   breakers, agent and cloud notifications, PHP 8.4.
 

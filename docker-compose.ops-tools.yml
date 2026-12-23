@@ -23,6 +23,7 @@ services:
   ops-phpmyadmin:
     image: phpmyadmin:5.2.2-apache
     container_name: ce-atglance-ops-phpmyadmin
+    networks: [default, data]
     restart: unless-stopped
     labels:
       com.atglance.optional: "true"
@@ -40,6 +41,7 @@ services:
   ops-kong-manager:
     image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-gateway:${ATGLANCE_VERSION:-latest}
     container_name: ce-atglance-ops-kong-manager
+    networks: [default]
     restart: unless-stopped
     labels:
       com.atglance.optional: "true"
@@ -61,6 +63,8 @@ services:
   ops-logs:
     image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-app:${ATGLANCE_VERSION:-latest}
     container_name: ce-atglance-ops-logs
+    # Reads logs through the controller (control network).
+    networks: [default, control]
     restart: unless-stopped
     labels:
       com.atglance.optional: "true"
@@ -81,6 +85,7 @@ services:
   ops-tsdb:
     image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-app:${ATGLANCE_VERSION:-latest}
     container_name: ce-atglance-ops-tsdb
+    networks: [default, data]
     restart: unless-stopped
     labels:
       com.atglance.optional: "true"

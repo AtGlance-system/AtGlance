@@ -1,0 +1,19 @@
+# TimescaleDB: only the pods that read or write metrics; no egress. See base/network-policies.yaml.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tsdb
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: tsdb}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [app, worker, scheduler, controller, agent-monitoring, agent-worker, ops-tsdb]
+      ports:
+        - port: 5432
+  egress: []

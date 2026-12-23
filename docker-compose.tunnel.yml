@@ -53,6 +53,7 @@ services:
   remote-tunnel:
     image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-app:${ATGLANCE_VERSION:-latest}
     container_name: ce-atglance-remote-tunnel
+    networks: [default, data, control]
     # An init process forwards the stop signal to the web server and its scheduler loop.
     init: true
     restart: unless-stopped
@@ -97,6 +98,8 @@ services:
   tunnel:
     image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-tunnel:${ATGLANCE_VERSION:-latest}
     container_name: ce-atglance-tunnel
+    # Internet-facing: no database or controller access.
+    networks: [default]
     restart: unless-stopped
     labels:
       # May be stopped (Plugins switch): the install and update scripts do not require it to run.

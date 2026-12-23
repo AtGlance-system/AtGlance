@@ -17,6 +17,15 @@
 #
 # MySQL and Redis listen on non-default ports (23306, 26379) and only inside the
 # Docker network; they are never published to the host.
+#
+# Networks (4.0.0): each container joins only the networks it needs.
+#   default  the services that serve or call outside: app, workers, gateway, plugins.
+#   data     internal (no internet): MySQL, Redis and TimescaleDB, plus only the containers
+#            that use them. The gateway, MCP server, tunnel and AI containers cannot reach them.
+#   control  the controller (the only container with the Docker socket), reachable only from
+#            the app, worker, scheduler, plugin services and Ops Tools logs (as on Kubernetes).
+#   mcp      internal (no internet): the MCP server, the gateway that routes to it, and the app
+#            it reads from.
 
 name: atglance
 
@@ -36,6 +45,7 @@ x-app-env: &app-env
 x-app: &app
   image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-app:${ATGLANCE_VERSION:-latest}
   restart: unless-stopped
+  networks: [default, data, control]
   extra_hosts:
     - "host.docker.internal:host-gateway"
   volumes:
@@ -50,6 +60,7 @@ services:
   app:
     <<: *app
     container_name: ce-atglance-app
+    networks: [default, data, control, mcp]
     environment:
       <<: *app-env
       ATGLANCE_ROLE: app
@@ -90,6 +101,7 @@ services:
     image: mysql:8.0
     container_name: ce-atglance-db
     restart: unless-stopped
+    networks: [data]
     command: ["--port=23306"]
     environment:
       MYSQL_DATABASE: atglance
@@ -108,6 +120,7 @@ services:
     image: redis:7-alpine
     container_name: ce-atglance-redis
     restart: unless-stopped
+    networks: [data]
     # The password comes from the environment, not the command line.
     command: ["sh", "-c", "exec redis-server --appendonly yes --port 26379 --requirepass \"$$REDIS_PASSWORD\""]
     environment:
@@ -124,6 +137,8 @@ services:
     image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-gateway:${ATGLANCE_VERSION:-latest}
     container_name: ce-atglance-gateway
     restart: unless-stopped
+    # No database: Kong runs from its declarative config. It reaches the app and the MCP server.
+    networks: [default, mcp]
     ports:
       - "${GATEWAY_PORT:-8002}:8002"
     healthcheck:
@@ -144,6 +159,8 @@ services:
     image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-mcp:${ATGLANCE_VERSION:-latest}
     container_name: ce-atglance-mcp
     restart: unless-stopped
+    # Only the gateway and the app: no internet, no database, no controller.
+    networks: [mcp]
     labels:
       # May be stopped: the install and update scripts do not require it to run.
       com.atglance.optional: "true"
@@ -163,6 +180,9 @@ services:
     <<: *app
     container_name: ce-atglance-controller
     command: ["php", "/app/bin/controller.php"]
+    # Not on default: only the console's own containers reach port 2375. The control network is
+    # not internal, because the NFS checks connect to the NFS servers.
+    networks: [control, data]
     environment:
       <<: *app-env
       ATGLANCE_ROLE: controller
@@ -190,6 +210,14 @@ services:
   #   depends_on:
   #     db:
   #       condition: service_healthy
+
+networks:
+  default:
+  data:
+    internal: true
+  control:
+  mcp:
+    internal: true
 
 volumes:
   app-storage:

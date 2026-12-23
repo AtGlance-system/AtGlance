@@ -8,5 +8,6 @@ resources:
   - gateway.yaml
   - mcp.yaml
   - controller.yaml
+  - network-policies.yaml
   - public.yaml
   - hpa.yaml
