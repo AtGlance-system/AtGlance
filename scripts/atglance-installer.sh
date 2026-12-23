@@ -35,7 +35,9 @@ REPO_RAW="https://raw.githubusercontent.com/AtGlance-system/atGlance/${ATGLANCE_
 # Local compose file instead of downloading one (testing a branch).
 ATGLANCE_COMPOSE_FILE="${ATGLANCE_COMPOSE_FILE:-}"
 
-MIN_MEM_MB=1024
+# The console needs 2 GB of RAM. A 2 GB host reports a little less to the kernel (about
+# 1.9 GB), so the installer refuses only below 1800 MB.
+MIN_MEM_MB=1800
 # The controller service uses "configs: content:", added in Docker Compose 2.23.
 MIN_COMPOSE=2.23.0
 
@@ -83,8 +85,10 @@ ok "Running as root on Linux"
 
 case "$(uname -m)" in
     x86_64|amd64) ARCH=amd64 ;;
-    aarch64|arm64) ARCH=arm64 ;;
-    *) die "Unsupported CPU architecture: $(uname -m). Use amd64 or arm64." ;;
+    # The console images are built for linux/amd64 only: on arm64 they would fail later with
+    # "exec format error".
+    aarch64|arm64) die "The console images are published for amd64 (x86_64) only; this host is $(uname -m). Use an amd64 host. Nothing was installed." ;;
+    *) die "Unsupported CPU architecture: $(uname -m). Use an amd64 (x86_64) host." ;;
 esac
 ok "Architecture $ARCH"
 
@@ -98,10 +102,9 @@ ok "curl found"
 
 mem_mb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
 if [ "$mem_mb" -lt "$MIN_MEM_MB" ]; then
-    warn "Memory: ${mem_mb} MB. ${MIN_MEM_MB} MB or more is recommended."
-else
-    ok "Memory: ${mem_mb} MB"
+    die "Memory: ${mem_mb} MB. The console needs 2 GB of RAM (at least ${MIN_MEM_MB} MB reported). Nothing was installed."
 fi
+ok "Memory: ${mem_mb} MB"
 
 if [ -n "$APP_PORT" ] && [ "$APP_PORT" != "8000" ]; then
     warn "The atglance CLI expects ports 8000 and 8002. Other ports need a proxy in front."

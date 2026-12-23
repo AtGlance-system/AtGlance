@@ -21,6 +21,9 @@ branch only.
   added that use the database must join `atglance_data`.
 - Workspaces (was Enterprise Console), Settings (was Site Settings), Cloud Resources in the top bar, circuit
   breakers, agent and cloud notifications, PHP 8.4.
+- **Installer** refuses a host with less than 2 GB of RAM (below 1800 MB reported; it only warned before) and
+  an arm64 host (the console images are amd64 only, so it failed later with "exec format error"). Nothing is
+  installed in either case.
 
 ## 3.0.0 (2026-12-01)
 
