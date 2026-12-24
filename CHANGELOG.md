@@ -28,6 +28,11 @@ branch only.
 - **Installer** refuses a host with less than 2 GB of RAM (below 1800 MB reported; it only warned before) and
   an arm64 host (the console images are amd64 only, so it failed later with "exec format error"). Nothing is
   installed in either case.
+- **Security**: API gateway on Kong 3.9.5 (was 3.6); agent gateway and tunnel service built with Go 1.26.12.
+  The gateway now sends `Server: kong/3.9.5` in its responses.
+- **atglance CLI 4.0.0** (pre-release, [Atglance-CLI](https://github.com/AtGlance-system/Atglance-CLI) branch
+  `Version4.0.0-cli-packages`): Windows installer `atglance-setup` (`/console-url=URL`), `install.sh` for Linux
+  and macOS, and `ATGLANCE_CONSOLE_URL` for the `.deb` and `.rpm`, so a server knows its console from the install.
 
 ## 3.0.0 (2026-12-01)
 
