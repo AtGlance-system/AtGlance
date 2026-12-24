@@ -19,6 +19,10 @@ branch only.
   `control`; the MCP server on an internal `mcp` network with the gateway and the app. Kubernetes:
   NetworkPolicies for db, redis, tsdb and mcp (`networkPolicies.enabled` in the chart). Containers you
   added that use the database must join `atglance_data`.
+- **Home page (signed out)**: a banner with an example view, the features, "How it works", and Support and
+  Contact cards under the sign-in card. Darker teal text for contrast, a "Skip to main content" link, and a
+  show/hide password button on the sign-in form. On the Settings > Site tab the organization logo upload and
+  the announcement section are hidden for now.
 - Workspaces (was Enterprise Console), Settings (was Site Settings), Cloud Resources in the top bar, circuit
   breakers, agent and cloud notifications, PHP 8.4.
 - **Installer** refuses a host with less than 2 GB of RAM (below 1800 MB reported; it only warned before) and
