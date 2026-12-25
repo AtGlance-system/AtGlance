@@ -241,6 +241,9 @@ CPU request (70 % by default):
 - Scaling down waits 5 minutes after the load drops.
 - The gateway is DB-less (its routes are in the image), so every gateway pod is the same. Its rate limits are counted
   per pod: with 3 pods a client can make up to 3 times the limit.
+- The console's own rate limits (console 4.0.0+) count each CLI host separately. The `app` pods find the gateway pods
+  through the headless service `gateway-pods` (`ATGLANCE_GATEWAY_HOST`, looked up at most once a minute) and take the
+  host's address from their requests. A new gateway pod is known within a minute; until then its requests share one counter.
 - Every `app` and `agent-monitoring` pod mounts the `app-storage` volume. With more than one node, use a
   ReadWriteMany storage class (see [Storage](#storage)), or the extra pods stay `ContainerCreating` with a
   `Multi-Attach` error. Web sessions are stored in the database and the cache in Redis, so any pod serves any request.

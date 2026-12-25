@@ -28,6 +28,8 @@ branch only.
 - **Installer** refuses a host with less than 2 GB of RAM (below 1800 MB reported; it only warned before) and
   an arm64 host (the console images are amd64 only, so it failed later with "exec format error"). Nothing is
   installed in either case.
+- **Rate limits per CLI host** behind the API gateway (each host has its own counter). Kubernetes: new headless
+  service `gateway-pods` and `ATGLANCE_GATEWAY_HOST=gateway-pods` on the `app` pods (manifests and Helm chart).
 - **Security**: API gateway on Kong 3.9.5 (was 3.6); agent gateway and tunnel service built with Go 1.26.12.
   The gateway now sends `Server: kong/3.9.5` in its responses.
 - **atglance CLI 4.0.0** (pre-release, [Atglance-CLI](https://github.com/AtGlance-system/Atglance-CLI) branch

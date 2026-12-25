@@ -33,3 +33,17 @@ spec:
           resources:
             requests: {cpu: 100m, memory: 256Mi}
             limits: {memory: 512Mi}
+---
+# Headless Service: its DNS name returns the address of every gateway pod. The console looks it up
+# (ATGLANCE_GATEWAY_HOST, at most once a minute) to know which requests come from Kong, and takes the
+# CLI host's address from them, so each host has its own rate limit instead of sharing the gateway's.
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-pods
+  labels: {app.kubernetes.io/name: gateway, app.kubernetes.io/part-of: atglance}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {app.kubernetes.io/name: gateway}
+  ports: [{name: gateway, port: 8002, targetPort: 8002}]
