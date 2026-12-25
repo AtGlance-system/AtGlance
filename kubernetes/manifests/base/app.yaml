@@ -38,6 +38,8 @@ spec:
             - secretRef: {name: atglance-secrets}
           env:
             - {name: ATGLANCE_ROLE, value: app}
+            # The gateway pods (headless Service gateway-pods in gateway.yaml): per-host rate limits behind Kong.
+            - {name: ATGLANCE_GATEWAY_HOST, value: gateway-pods}
           ports:
             # 8080: Caddy, the console's front door (12 MB request limit, Ops Tools and plugin routing).
             # 8000: the PHP server, for the gateway and the plugin services only. Never publish it.
