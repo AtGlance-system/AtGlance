@@ -1,0 +1,119 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  AtGlance AWS Cloud Connect (console 4.0.0+): a CUR 2.0 Data Export (CSV, GZIP, daily, with
+  resource IDs) into a new private S3 bucket. Deploy it in us-east-1 in the management account.
+  The first files arrive within 24 hours; AWS refreshes them several times a day.
+
+Parameters:
+  BucketName:
+    Type: String
+    AllowedPattern: '[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]'
+    Description: Name of the new bucket (globally unique).
+  Prefix:
+    Type: String
+    Default: atglance
+    AllowedPattern: '[A-Za-z0-9!_.*()/-]+'
+  ExportName:
+    Type: String
+    Default: atglance-cur
+    AllowedPattern: '[0-9A-Za-z!_.*()-]+'
+
+Resources:
+  Bucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    Properties:
+      BucketName: !Ref BucketName
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-old-exports
+            Status: Enabled
+            ExpirationInDays: 400
+
+  BucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Bucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DataExportsWrite
+            Effect: Allow
+            Principal:
+              Service:
+                - bcm-data-exports.amazonaws.com
+                - billingreports.amazonaws.com
+            Action:
+              - s3:PutObject
+              - s3:GetBucketPolicy
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:s3:::${Bucket}'
+              - !Sub 'arn:${AWS::Partition}:s3:::${Bucket}/*'
+            Condition:
+              StringLike:
+                aws:SourceAccount: !Ref AWS::AccountId
+                aws:SourceArn:
+                  - !Sub 'arn:${AWS::Partition}:cur:us-east-1:${AWS::AccountId}:definition/*'
+                  - !Sub 'arn:${AWS::Partition}:bcm-data-exports:us-east-1:${AWS::AccountId}:export/*'
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:s3:::${Bucket}'
+              - !Sub 'arn:${AWS::Partition}:s3:::${Bucket}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  Export:
+    Type: AWS::BCMDataExports::Export
+    DependsOn: BucketPolicy
+    Properties:
+      Export:
+        Name: !Ref ExportName
+        Description: AtGlance Cloud Connect cost data (read by the AtGlanceHub role).
+        DataQuery:
+          QueryStatement: >-
+            SELECT line_item_usage_start_date, line_item_usage_account_id, line_item_resource_id,
+            line_item_product_code, line_item_line_item_type, line_item_unblended_cost,
+            line_item_net_unblended_cost, line_item_currency_code, product_region_code
+            FROM COST_AND_USAGE_REPORT
+          TableConfigurations:
+            COST_AND_USAGE_REPORT:
+              TIME_GRANULARITY: DAILY
+              INCLUDE_RESOURCES: 'TRUE'
+              INCLUDE_MANUAL_DISCOUNT_COMPATIBILITY: 'FALSE'
+              INCLUDE_SPLIT_COST_ALLOCATION_DATA: 'FALSE'
+        DestinationConfigurations:
+          S3Destination:
+            S3Bucket: !Ref Bucket
+            S3Prefix: !Ref Prefix
+            S3Region: !Ref AWS::Region
+            S3OutputConfigurations:
+              OutputType: CUSTOM
+              Format: TEXT_OR_CSV
+              Compression: GZIP
+              Overwrite: OVERWRITE_REPORT
+        RefreshCadence:
+          Frequency: SYNCHRONOUS
+
+Outputs:
+  BucketName:
+    Value: !Ref Bucket
+  Prefix:
+    Value: !Ref Prefix
+  ExportName:
+    Value: !Ref ExportName

@@ -1,0 +1,97 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  AtGlance AWS Cloud Connect (console 4.0.0+): the AtGlanceHub role in the management account (or
+  the delegated administrator account). The console assumes it with the External ID, lists the
+  Organization, reads costs and assumes AtGlanceReader in each member account. Read-only.
+
+Parameters:
+  ExternalId:
+    Type: String
+    MinLength: 16
+    MaxLength: 128
+    AllowedPattern: '[\w+=,.@:/-]+'
+    NoEcho: true
+    Description: The External ID shown in the console wizard.
+  ConsolePrincipal:
+    Type: String
+    AllowedPattern: 'arn:aws[\w-]*:(iam|sts)::\d{12}:.+'
+    Description: >-
+      ARN of the console's AWS identity (instance or task role, Roles Anywhere role, or IAM user)
+      that may assume this role.
+  CurBucket:
+    Type: String
+    Default: ''
+    Description: S3 bucket of the AtGlance cost export (data-export.yaml). Empty when there is none.
+
+Conditions:
+  HasCur: !Not [!Equals [!Ref CurBucket, '']]
+
+Resources:
+  HubRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: AtGlanceHub
+      Description: AtGlance Cloud Connect (read-only). Assumed by the AtGlance console.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref ConsolePrincipal
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Policies:
+        - PolicyName: AtGlanceHubReadOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: Organization
+                Effect: Allow
+                Action:
+                  - organizations:DescribeOrganization
+                  - organizations:DescribeOrganizationalUnit
+                  - organizations:DescribeAccount
+                  - organizations:ListAccounts
+                  - organizations:ListParents
+                  - organizations:ListRoots
+                Resource: '*'
+              - Sid: MemberAccounts
+                Effect: Allow
+                Action: sts:AssumeRole
+                Resource: !Sub 'arn:${AWS::Partition}:iam::*:role/AtGlanceReader'
+              - Sid: Costs
+                Effect: Allow
+                Action:
+                  - ce:GetCostAndUsage
+                  - ce:GetCostAndUsageWithResources
+                  - pricing:GetProducts
+                  - bcm-data-exports:GetExport
+                  - bcm-data-exports:ListExports
+                Resource: '*'
+              - Sid: Identity
+                Effect: Allow
+                Action:
+                  - ec2:DescribeRegions
+                  - resource-explorer-2:GetIndex
+                  - resource-explorer-2:ListViews
+                  - resource-explorer-2:GetView
+                  - resource-explorer-2:ListResources
+                Resource: '*'
+              - !If
+                - HasCur
+                - Sid: CostExport
+                  Effect: Allow
+                  Action:
+                    - s3:ListBucket
+                    - s3:GetObject
+                  Resource:
+                    - !Sub 'arn:${AWS::Partition}:s3:::${CurBucket}'
+                    - !Sub 'arn:${AWS::Partition}:s3:::${CurBucket}/*'
+                - !Ref AWS::NoValue
+
+Outputs:
+  HubRoleArn:
+    Value: !GetAtt HubRole.Arn
