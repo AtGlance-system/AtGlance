@@ -1,0 +1,121 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  AtGlance AWS Cloud Connect (console 4.0.0+): the AtGlanceReader role in one account. Deployed to
+  every member account by a service-managed StackSet, and as a plain stack in the management
+  account (StackSets skip it) or in a single account. Lists resources and their configuration;
+  it cannot read the data in buckets, tables or secrets, and cannot change anything. In a single
+  account it also reads costs, and the files of the AtGlance cost export bucket only.
+
+Parameters:
+  ExternalId:
+    Type: String
+    MinLength: 16
+    MaxLength: 128
+    AllowedPattern: '[\w+=,.@:/-]+'
+    NoEcho: true
+    Description: The External ID shown in the console wizard.
+  TrustedPrincipal:
+    Type: String
+    AllowedPattern: 'arn:aws[\w-]*:(iam|sts)::\d{12}:.+'
+    Description: >-
+      Who may assume this role: the AtGlanceHub role ARN (organization mode) or the console's own
+      AWS identity (single-account mode).
+  SingleAccount:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: >-
+      true in single-account mode, where there is no AtGlanceHub to read the costs. Keep false in
+      an Organization.
+  CurBucket:
+    Type: String
+    Default: ''
+    Description: >-
+      Single-account mode: S3 bucket of the AtGlance cost export (data-export.yaml). Empty when
+      there is none.
+
+Conditions:
+  IsSingleAccount: !Equals [!Ref SingleAccount, 'true']
+  HasCur: !And [!Condition IsSingleAccount, !Not [!Equals [!Ref CurBucket, '']]]
+
+Resources:
+  ReaderRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: AtGlanceReader
+      Description: AtGlance Cloud Connect (read-only inventory). Assumed by AtGlanceHub or the AtGlance console.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref TrustedPrincipal
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess'
+      Policies:
+        - PolicyName: AtGlanceInventory
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ResourceExplorer
+                Effect: Allow
+                Action:
+                  - resource-explorer-2:GetIndex
+                  - resource-explorer-2:ListIndexes
+                  - resource-explorer-2:ListViews
+                  - resource-explorer-2:GetView
+                  - resource-explorer-2:GetDefaultView
+                  # ListResources reads through a view, and AWS checks Search on that view for it.
+                  - resource-explorer-2:ListResources
+                  - resource-explorer-2:Search
+                  - tag:GetResources
+                Resource: '*'
+              - Sid: Details
+                Effect: Allow
+                Action:
+                  - ec2:DescribeRegions
+                  - ec2:DescribeInstances
+                  - ec2:DescribeVolumes
+                  - rds:DescribeDBInstances
+                  - lambda:ListFunctions
+                  - eks:DescribeCluster
+                  - eks:ListClusters
+                  - s3:GetBucketLocation
+                  - s3:GetBucketTagging
+                Resource: '*'
+              - Sid: ApiNames
+                Effect: Allow
+                Action: apigateway:GET
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:apigateway:*::/restapis'
+                  - !Sub 'arn:${AWS::Partition}:apigateway:*::/apis'
+              - !If
+                - IsSingleAccount
+                - Sid: Costs
+                  Effect: Allow
+                  Action:
+                    - ce:GetCostAndUsage
+                    - ce:GetCostAndUsageWithResources
+                    - pricing:GetProducts
+                  Resource: '*'
+                - !Ref AWS::NoValue
+              - !If
+                - HasCur
+                - Sid: CostExport
+                  Effect: Allow
+                  Action:
+                    - s3:ListBucket
+                    - s3:GetObject
+                  Resource:
+                    - !Sub 'arn:${AWS::Partition}:s3:::${CurBucket}'
+                    - !Sub 'arn:${AWS::Partition}:s3:::${CurBucket}/*'
+                - !Ref AWS::NoValue
+
+Outputs:
+  ReaderRoleArn:
+    Value: !GetAtt ReaderRole.Arn
