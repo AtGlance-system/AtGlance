@@ -1,0 +1,39 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  AtGlance AWS Cloud Connect (console 4.0.0+): AWS Resource Explorer in one region of one account.
+  Deploy it to every region you use: the aggregator region gets the AGGREGATOR index and the
+  "atglance" view (with tags) that the console lists resources from; other regions get a LOCAL
+  index. Skip a region where Resource Explorer is already turned on (the script checks).
+
+Parameters:
+  AggregatorRegion:
+    Type: String
+    AllowedPattern: '[a-z]{2}(-[a-z]+)+-\d'
+    Description: The one region that collects the index of every other region.
+
+Conditions:
+  IsAggregator: !Equals [!Ref 'AWS::Region', !Ref AggregatorRegion]
+
+Resources:
+  Index:
+    Type: AWS::ResourceExplorer2::Index
+    Properties:
+      Type: !If [IsAggregator, AGGREGATOR, LOCAL]
+      Tags:
+        managed-by: atglance
+
+  View:
+    Type: AWS::ResourceExplorer2::View
+    Condition: IsAggregator
+    DependsOn: Index
+    Properties:
+      ViewName: atglance
+      IncludedProperties:
+        - Name: tags
+      Tags:
+        managed-by: atglance
+
+Outputs:
+  ViewArn:
+    Condition: IsAggregator
+    Value: !GetAtt View.ViewArn

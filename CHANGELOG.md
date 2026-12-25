@@ -6,7 +6,11 @@ Not released yet: the `latest` and `3.0.0` images do not have these features. Ov
 branch only.
 
 - **Cloud Connect** (premium): read-only Azure, AWS and Google Cloud inventory and costs, in its own container
-  (`docker-compose.cloud.yml`). Onboarding files: `integrations/<provider>/4.0.0/`.
+  (`docker-compose.cloud.yml`). Onboarding files: `integrations/<provider>/4.1.0/` (4.0.0 kept as published),
+  with an opt-in **Security scanning** option that adds one read-only permission set for the security scanner
+  (Azure Security Reader, AWS SecurityAudit, Google Cloud `roles/iam.securityReviewer` and `roles/viewer`).
+  `CLOUD_CONNECT_FILES_URL` points the wizard and the AWS script at another copy of `integrations/`;
+  `php artisan cloud:check-files` checks it.
 - **Ops Tools** (super administrator, `docker-compose.ops-tools.yml`): Database Manager, Logs, API Manager and
   the Metrics Database, read-only and for a set time. Guide: [docs/ops-tools.md](docs/ops-tools.md).
 - **MCP**: `/mcp` page with a Chat for all users, MCP settings (what is shared with which role and workspace)
