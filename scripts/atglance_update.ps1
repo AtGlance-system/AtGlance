@@ -74,7 +74,10 @@ $ScratchDb   = 'atglance_update_verify'
 # Compose files published in the repository: the main file, then the opt-in overlays.
 # Retired overlays: docker-compose.ipsec.yml and docker-compose.router.yml are no longer
 # fetched or started ($ParkedCompose); an install that used them keeps running without them.
-$ComposeNames = @('docker-compose.yml', 'docker-compose.domain.yml', 'docker-compose.nfs.yml', 'docker-compose.tunnel.yml', 'docker-compose.tunnel-connectors.yml', 'docker-compose.agents.yml')
+# Every overlay is fetched so the ones in use are refreshed; an overlay is started only
+# when the install already runs with it (the compose labels of its containers), so an
+# unused one is never switched on.
+$ComposeNames = @('docker-compose.yml', 'docker-compose.domain.yml', 'docker-compose.nfs.yml', 'docker-compose.tunnel.yml', 'docker-compose.tunnel-connectors.yml', 'docker-compose.agents.yml', 'docker-compose.cloud.yml', 'docker-compose.ops-tools.yml', 'docker-compose.claude-code.yml', 'docker-compose.security-ai.yml')
 $ParkedCompose = @('docker-compose.ipsec.yml', 'docker-compose.router.yml')
 # Image tag variable of the AtGlance images (rollback re-tags them).
 $VersionVar  = 'ATGLANCE_VERSION'
