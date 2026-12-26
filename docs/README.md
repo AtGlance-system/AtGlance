@@ -25,6 +25,7 @@ troubleshooting are in [INSTALLATION-UPDATE.md](../INSTALLATION-UPDATE.md); what
 | [mcp.md](mcp.md) | The read-only MCP server for AI tools |
 | [ai-claude-code.md](ai-claude-code.md) | 4.0.0 (upcoming): Claude Code (headless) as an AI Connect provider (`docker-compose.claude-code.yml`) |
 | [ops-tools.md](ops-tools.md) | 4.0.0 (upcoming): Ops Tools for the super administrator: Database Manager, Logs, API Manager, Metrics Database (`docker-compose.ops-tools.yml`) |
+| [security-scanner.md](security-scanner.md) | 4.0.0 (upcoming), premium: Security Scanner for clouds and servers, vulnerability data, alerts, OCSF export, AI analysis (`docker-compose.security-ai.yml`) |
 
 ## Agent Monitoring (premium)
 
