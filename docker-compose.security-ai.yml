@@ -1,0 +1,53 @@
+# Security Scanner AI analysis (optional, premium security_scanner): the security AI service, Google
+# ADK agents (orchestrator, triage, investigator, remediation planner, verifier) that answer the Ask
+# AI panel on /security. Guide: docs/security-scanner.md, "AI analysis".
+#
+#   docker compose -f docker-compose.yml -f docker-compose.security-ai.yml up -d security-ai
+#
+# Then Settings > Security Scanner > AI analysis: turn it on and choose the model (Vertex AI Gemini,
+# Azure OpenAI, or a local OpenAI-compatible endpoint). AI is off until then: nothing goes to a model.
+#
+# Set ATGLANCE_SECURITY_AI_SECRET in .env (at least 32 random characters, e.g. openssl rand -hex 32):
+# the app and the worker send it, the service answers nobody else. No published port: only the
+# console reaches it (http://security-ai:8020). It reads the console as the asking user, with a
+# token that is valid for one run only, at http://app:8000/api/internal/security-ai/tools.
+# With a local model it needs no internet; Vertex AI and Azure OpenAI need outbound HTTPS.
+services:
+  security-ai:
+    image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-security-ai:${ATGLANCE_VERSION:-latest}
+    container_name: ce-atglance-security-ai
+    restart: unless-stopped
+    networks: [default]
+    labels:
+      com.atglance.optional: "true"
+    environment:
+      ATGLANCE_URL: http://app:8000
+      ATGLANCE_SECURITY_AI_SECRET: ${ATGLANCE_SECURITY_AI_SECRET:-}
+      ATGLANCE_SECURITY_AI_CONCURRENCY: ${ATGLANCE_SECURITY_AI_CONCURRENCY:-2}
+    volumes:
+      # The agents' sessions (SQLite): a follow-up question or "Continue" resumes the conversation.
+      - security-ai-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    depends_on:
+      app:
+        condition: service_healthy
+
+  app:
+    environment:
+      ATGLANCE_SECURITY_AI_URL: http://security-ai:8020
+      ATGLANCE_SECURITY_AI_SECRET: ${ATGLANCE_SECURITY_AI_SECRET:-}
+
+  worker:
+    environment:
+      ATGLANCE_SECURITY_AI_URL: http://security-ai:8020
+      ATGLANCE_SECURITY_AI_SECRET: ${ATGLANCE_SECURITY_AI_SECRET:-}
+
+volumes:
+  security-ai-data:
