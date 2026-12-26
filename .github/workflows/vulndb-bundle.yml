@@ -1,0 +1,80 @@
+# Nightly offline vulnerability bundles for the Management Console's Security Scanner.
+#
+# Builds one bundle per supported system (Debian, Ubuntu, Alpine, Rocky Linux, AlmaLinux versions)
+# from the public OSV feeds and the CISA Known Exploited Vulnerabilities list, and publishes them,
+# with index.json and SHA256SUMS, on the rolling release "vulndb":
+#   https://github.com/AtGlance-system/AtGlance/releases/tag/vulndb
+# A console without internet access imports them in Settings > Security Scanner > Vulnerability
+# data held. See vulndb/README.md.
+#
+# Scheduled workflows run from the default branch only.
+name: Vulnerability bundles
+
+on:
+  schedule:
+    - cron: "17 2 * * *"   # every day, 02:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vulndb-bundle
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      TAG: vulndb
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the bundles
+        run: python3 -I vulndb/build_bundle.py out --split
+
+      - name: Check the bundles
+        run: |
+          set -euo pipefail
+          cd out
+          sha256sum -c SHA256SUMS
+          count=$(python3 -c 'import json; print(len(json.load(open("index.json"))["bundles"]))')
+          echo "bundles: $count"
+          # A run that found far fewer systems than usual is a feed problem: keep yesterday's release.
+          test "$count" -ge 20
+
+      - name: Write the release notes
+        run: |
+          set -euo pipefail
+          python3 - <<'EOF' > notes.md
+          import json
+          i = json.load(open("out/index.json"))
+          print("Offline vulnerability data for the AtGlance Management Console's Security Scanner, rebuilt every night.")
+          print()
+          print(f"Generated {i['generated_at']} from the OSV feeds and the CISA Known Exploited Vulnerabilities list "
+                f"({i['kev']} CVEs, in every bundle).")
+          print()
+          print("Download the bundle of each system your servers run and upload it in **Settings > Security Scanner > "
+                "Vulnerability data held > Import bundle**, or run `php artisan security:vulndb import <file>`. "
+                "Check the files against `SHA256SUMS`. How it works: [vulndb/README.md](https://github.com/AtGlance-system/AtGlance/blob/main/vulndb/README.md).")
+          print()
+          print("| System | File | Advisories | Size |")
+          print("|---|---|---|---|")
+          for b in i["bundles"]:
+              print(f"| {b['ecosystem']} | `{b['file']}` | {b['advisories']:,} | {b['bytes'] / 1048576:.1f} MB |")
+          EOF
+
+      - name: Publish
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Vulnerability bundles (nightly)" --notes-file notes.md --latest=false
+          fi
+          # Remove the files no longer built (a system dropped from the feeds), then upload the new ones.
+          for asset in $(gh release view "$TAG" --json assets --jq '.assets[].name'); do
+            [ -e "out/$asset" ] || gh release delete-asset "$TAG" "$asset" --yes
+          done
+          gh release upload "$TAG" out/* --clobber
+          gh release edit "$TAG" --title "Vulnerability bundles (nightly)" --notes-file notes.md --latest=false
