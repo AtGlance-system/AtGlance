@@ -41,6 +41,9 @@ x-app-env: &app-env
   REDIS_PASSWORD: ${REDIS_PASSWORD}
   CACHE_STORE: redis
   QUEUE_CONNECTION: redis
+  # Jobs longer than the default queue's 90 s retry_after go to the long and ai queues on this
+  # connection (worker-long, worker-ai below; App\Support\JobQueues).
+  QUEUE_LONG_CONNECTION: redis-long
 
 x-app: &app
   image: ${ATGLANCE_REGISTRY:-atglance}/ce-atglance-app:${ATGLANCE_VERSION:-latest}
@@ -75,6 +78,36 @@ services:
     <<: *app
     container_name: ce-atglance-worker
     command: php artisan queue:work redis --tries=5 --backoff=30,60,120,300,600 --timeout=60 --sleep=3 --max-jobs=1000
+    environment:
+      <<: *app-env
+      ATGLANCE_ROLE: worker
+    healthcheck:
+      disable: true
+    depends_on:
+      app:
+        condition: service_healthy
+
+  # Scans, vulnerability data, backups and config migrations (up to 2 hours each), on the
+  # redis-long connection (retry_after 7500 s), so they never hold up e-mails and short jobs.
+  worker-long:
+    <<: *app
+    container_name: ce-atglance-worker-long
+    command: php artisan queue:work redis-long --queue=long --tries=5 --backoff=30,60,120,300,600 --timeout=7200 --sleep=3 --max-jobs=100
+    environment:
+      <<: *app-env
+      ATGLANCE_ROLE: worker
+    healthcheck:
+      disable: true
+    depends_on:
+      app:
+        condition: service_healthy
+
+  # Ask AI and AI config reviews (up to 16 minutes), on their own worker so a long scan does not
+  # keep people waiting.
+  worker-ai:
+    <<: *app
+    container_name: ce-atglance-worker-ai
+    command: php artisan queue:work redis-long --queue=ai --tries=1 --timeout=960 --sleep=3 --max-jobs=200
     environment:
       <<: *app-env
       ATGLANCE_ROLE: worker

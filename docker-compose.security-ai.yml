@@ -48,6 +48,15 @@ services:
     environment:
       ATGLANCE_SECURITY_AI_URL: http://security-ai:8020
       ATGLANCE_SECURITY_AI_SECRET: ${ATGLANCE_SECURITY_AI_SECRET:-}
+  # The long-job workers run the same code as the worker.
+  worker-long:
+    environment:
+      ATGLANCE_SECURITY_AI_URL: http://security-ai:8020
+      ATGLANCE_SECURITY_AI_SECRET: ${ATGLANCE_SECURITY_AI_SECRET:-}
+  worker-ai:
+    environment:
+      ATGLANCE_SECURITY_AI_URL: http://security-ai:8020
+      ATGLANCE_SECURITY_AI_SECRET: ${ATGLANCE_SECURITY_AI_SECRET:-}
 
 volumes:
   security-ai-data:

@@ -34,6 +34,13 @@ services:
   worker:
     environment:
       <<: [*agent-env, *agent-monitoring-env]
+  # The long-job workers run the same code as the worker.
+  worker-long:
+    environment:
+      <<: [*agent-env, *agent-monitoring-env]
+  worker-ai:
+    environment:
+      <<: [*agent-env, *agent-monitoring-env]
   # agents:health and agents:retention stay in the console scheduler.
   scheduler:
     environment:

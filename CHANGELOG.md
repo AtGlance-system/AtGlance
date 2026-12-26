@@ -5,6 +5,14 @@
 Not released yet: the `latest` and `3.0.0` images do not have these features. Overlay files for it are on this
 branch only.
 
+- **Long jobs on their own workers** (two new containers, `ce-atglance-worker-long` and `ce-atglance-worker-ai`). Cloud and server scans, vulnerability data downloads, workspace backups
+  and config migrations (up to 2 hours) run on the `long` queue (`worker-long`), and Ask AI and AI config
+  reviews on the `ai` queue (`worker-ai`), both on the `redis-long` connection, whose `retry_after`
+  (`REDIS_LONG_QUEUE_RETRY_AFTER`, 7500 s) is longer than any of their timeouts. Before, they ran on the one
+  default worker: a 30-minute cloud scan held up e-mails and Ask AI, and with a second worker a job longer
+  than the default `retry_after` (90 s) could be started again while it still ran. `docker-compose.yml`, the
+  overlays, the Kubernetes manifests and the Helm chart run the two new workers and set
+  `QUEUE_LONG_CONNECTION=redis-long`; without that setting every job stays on the default queue.
 - **Cloud Connect** (premium): read-only Azure, AWS and Google Cloud inventory and costs, in its own container
   (`docker-compose.cloud.yml`). Onboarding files: `integrations/<provider>/4.1.0/` (4.0.0 kept as published),
   with an opt-in **Security scanning** option that adds one read-only permission set for the security scanner

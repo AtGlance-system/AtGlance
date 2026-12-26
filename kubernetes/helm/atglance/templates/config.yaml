@@ -16,5 +16,7 @@ data:
   REDIS_PORT: "26379"
   CACHE_STORE: redis
   QUEUE_CONNECTION: redis
+  # Jobs over the default queue's 90 s retry_after: the long and ai queues (worker-long, worker-ai).
+  QUEUE_LONG_CONNECTION: redis-long
   # The service controller (controller.yaml) answers through the Kubernetes API.
   ATGLANCE_CONTROLLER_URL: http://controller:2375

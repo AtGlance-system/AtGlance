@@ -120,6 +120,99 @@ spec:
         - name: storage
           persistentVolumeClaim: {claimName: app-storage}
 ---
+# Scans, vulnerability data, backups and config migrations (up to 2 hours each) on the
+# redis-long connection (retry_after 7500 s), so they never hold up e-mails and short jobs.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker-long
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: worker-long}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: worker-long, app.kubernetes.io/part-of: atglance}
+    spec:
+      initContainers:
+        - name: wait-for-app-key
+          image: atglance/ce-atglance-app:4.0.0
+          # Only the app pod writes APP_KEY into .env on the first start. A pod that started earlier would
+          # keep an empty key until restarted, so wait for it.
+          command: ["sh", "-c", "until grep -q '^APP_KEY=base64:' /app/storage/.env 2>/dev/null; do echo waiting for APP_KEY from the app pod; sleep 2; done"]
+          volumeMounts:
+            - {name: storage, mountPath: /app/storage}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+      containers:
+        - name: worker-long
+          image: atglance/ce-atglance-app:4.0.0
+          command: ["atglance-entrypoint", "php", "artisan", "queue:work", "redis-long", "--queue=long", "--tries=5", "--backoff=30,60,120,300,600", "--timeout=7200", "--sleep=3", "--max-jobs=100"]
+          envFrom:
+            - configMapRef: {name: atglance-config}
+            # Created by the optional components; absent ones are skipped.
+            - configMapRef: {name: atglance-agents-config, optional: true}
+            - configMapRef: {name: atglance-tunnel-config, optional: true}
+            - configMapRef: {name: atglance-cloud-config, optional: true}
+            # DB_PASSWORD, REDIS_PASSWORD (and for Agent Monitoring TSDB_PASSWORD, ATGLANCE_AGENT_GATEWAY_SECRET).
+            - secretRef: {name: atglance-secrets}
+          env:
+            - {name: ATGLANCE_ROLE, value: worker}
+          volumeMounts:
+            - {name: storage, mountPath: /app/storage}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 768Mi}
+      volumes:
+        - name: storage
+          persistentVolumeClaim: {claimName: app-storage}
+---
+# Ask AI and AI config reviews (up to 16 minutes), apart from the long jobs.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker-ai
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: worker-ai}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: worker-ai, app.kubernetes.io/part-of: atglance}
+    spec:
+      initContainers:
+        - name: wait-for-app-key
+          image: atglance/ce-atglance-app:4.0.0
+          # Only the app pod writes APP_KEY into .env on the first start. A pod that started earlier would
+          # keep an empty key until restarted, so wait for it.
+          command: ["sh", "-c", "until grep -q '^APP_KEY=base64:' /app/storage/.env 2>/dev/null; do echo waiting for APP_KEY from the app pod; sleep 2; done"]
+          volumeMounts:
+            - {name: storage, mountPath: /app/storage}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+      containers:
+        - name: worker-ai
+          image: atglance/ce-atglance-app:4.0.0
+          command: ["atglance-entrypoint", "php", "artisan", "queue:work", "redis-long", "--queue=ai", "--tries=1", "--timeout=960", "--sleep=3", "--max-jobs=200"]
+          envFrom:
+            - configMapRef: {name: atglance-config}
+            # Created by the optional components; absent ones are skipped.
+            - configMapRef: {name: atglance-agents-config, optional: true}
+            - configMapRef: {name: atglance-tunnel-config, optional: true}
+            - configMapRef: {name: atglance-cloud-config, optional: true}
+            # DB_PASSWORD, REDIS_PASSWORD (and for Agent Monitoring TSDB_PASSWORD, ATGLANCE_AGENT_GATEWAY_SECRET).
+            - secretRef: {name: atglance-secrets}
+          env:
+            - {name: ATGLANCE_ROLE, value: worker}
+          volumeMounts:
+            - {name: storage, mountPath: /app/storage}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 768Mi}
+      volumes:
+        - name: storage
+          persistentVolumeClaim: {claimName: app-storage}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
