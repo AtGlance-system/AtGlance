@@ -38,6 +38,13 @@ services:
   worker:
     environment:
       <<: *remote-tunnel-env
+  # The long-job workers run the same code as the worker.
+  worker-long:
+    environment:
+      <<: *remote-tunnel-env
+  worker-ai:
+    environment:
+      <<: *remote-tunnel-env
   scheduler:
     environment:
       <<: *remote-tunnel-env

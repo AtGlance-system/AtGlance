@@ -127,6 +127,7 @@ Run the commands in the install folder (`/opt/atglance`). Name **every** overlay
 | Agent Monitoring | premium | `ATGLANCE_AGENT_GATEWAY_SECRET` and `TSDB_PASSWORD` in `.env`, then `sudo docker compose -f docker-compose.yml -f docker-compose.agents.yml up -d` | [docs/AGENT_MONITORING.md](docs/AGENT_MONITORING.md) |
 | Remote Tunnel | premium | `sudo docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d` | [docs/REMOTE_TUNNEL.md](docs/REMOTE_TUNNEL.md) |
 | Remote Tunnel with Agent Tunnel connectors | premium | `sudo docker compose -f docker-compose.yml -f docker-compose.tunnel.yml -f docker-compose.tunnel-connectors.yml up -d` | [docs/AGENT_TUNNEL.md](docs/AGENT_TUNNEL.md) |
+| Security Scanner AI analysis (console 4.0.0+) | premium | `ATGLANCE_SECURITY_AI_SECRET` in `.env`, then `sudo docker compose -f docker-compose.yml -f docker-compose.security-ai.yml up -d` | [docs/security-scanner.md](docs/security-scanner.md) |
 | Azure Storage | premium | Site Settings › Plugins (no overlay) | [docs/AZURE_STORAGE.md](docs/AZURE_STORAGE.md) |
 | Google Drive backups | free | Site Settings › Plugins (no overlay) | [docs/GOOGLE_DRIVE.md](docs/GOOGLE_DRIVE.md) |
 | MCP server for AI tools | free | Site Settings › Plugins › MCP Server (no overlay) | [docs/mcp.md](docs/mcp.md) |
@@ -188,6 +189,7 @@ To upgrade a manual install later, run the updater above with `--dir /opt/atglan
 | `docker-compose.agents.yml` | Optional, premium: Agent Monitoring (monitoring service, agent gateway, agent worker, TimescaleDB) |
 | `docker-compose.tunnel.yml` | Optional, premium: Remote Tunnel (Remote Tunnel service, tunnel service) |
 | `docker-compose.tunnel-connectors.yml` | Optional, premium: publishes the Agent Tunnel connector port (`TUNNEL_PORT`, 8443) |
+| `docker-compose.security-ai.yml` | Optional, premium (console 4.0.0+): Security Scanner AI analysis (the security AI service, no published port) |
 | `.env.example` | Template for `.env` (the installer writes `.env` for you) |
 | `scripts/atglance-installer.sh` / `.ps1` | First install, or upgrade, on Linux / Windows |
 | `scripts/atglance_update.sh` / `.ps1` | Upgrade an installed console (backup, image pull, database check, rollback on failure) |

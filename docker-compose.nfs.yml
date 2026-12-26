@@ -29,6 +29,11 @@ services:
     <<: *nfs-volumes
   worker:
     <<: *nfs-volumes
+  # The long-job workers run the same code as the worker.
+  worker-long:
+    <<: *nfs-volumes
+  worker-ai:
+    <<: *nfs-volumes
   scheduler:
     <<: *nfs-volumes
 

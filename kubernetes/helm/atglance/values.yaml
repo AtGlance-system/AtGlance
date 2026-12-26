@@ -109,6 +109,9 @@ autoscaling:
 resources:
   app: {requests: {cpu: 200m, memory: 512Mi}, limits: {memory: 1536Mi}}
   worker: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 768Mi}}
+  # The long and ai queues (scans, backups, migrations; Ask AI).
+  workerLong: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}
+  workerAi: {requests: {cpu: 50m, memory: 192Mi}, limits: {memory: 768Mi}}
   scheduler: {requests: {cpu: 50m, memory: 256Mi}, limits: {memory: 512Mi}}
   db: {requests: {cpu: 100m, memory: 512Mi}, limits: {memory: 1Gi}}
 

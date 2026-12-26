@@ -118,6 +118,6 @@ spec:
             matchExpressions:
               - key: app.kubernetes.io/name
                 operator: In
-                values: [app, worker, scheduler, ops-logs, agent-monitoring, remote-tunnel, cloud-connect]
+                values: [app, worker, worker-long, worker-ai, scheduler, ops-logs, agent-monitoring, remote-tunnel, cloud-connect]
       ports:
         - port: 2375

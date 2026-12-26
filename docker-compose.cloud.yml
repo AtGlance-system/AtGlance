@@ -32,6 +32,13 @@ services:
   worker:
     environment:
       <<: *cloud-connect-env
+  # The long-job workers run the same code as the worker.
+  worker-long:
+    environment:
+      <<: *cloud-connect-env
+  worker-ai:
+    environment:
+      <<: *cloud-connect-env
   scheduler:
     environment:
       <<: *cloud-connect-env
